@@ -442,6 +442,7 @@
       VA:true, WA:true, WV:true, WI:true, WY:true
     };
 
+    const US_STATE_CODES = new Set(Object.keys(DEFAULT_STATE_TOGGLES));
     let stateToggles = {...DEFAULT_STATE_TOGGLES};
     let selectedOfficeIds = [];
     let officeToggles = {};
@@ -550,10 +551,16 @@
         alert.alertinfo || alert.alertInfo || props.alertinfo || {}
       );
       const areaChunks = splitAreaDesc(areaDesc, 17);
+      const stateCodes = [...new Set(
+        (Array.isArray(alert.ugc) ? alert.ugc : [])
+          .map(code => String(code).slice(0, 2).toUpperCase())
+          .filter(state => US_STATE_CODES.has(state))
+      )];
       return Object.assign(
         {
           eventType,
           areaChunks,
+          stateCodes,
           expireDate,
           officeId,
           officeName,
@@ -959,8 +966,14 @@
     function applyStateToggles(alerts) {
       const on = Object.keys(stateToggles).filter(s => stateToggles[s]);
       return alerts.map(a => {
+        const alertStates = Array.isArray(a.stateCodes)
+          ? a.stateCodes.filter(state => US_STATE_CODES.has(state))
+          : [];
         const filtered = a.areaChunks.filter(ch => {
-          const sts = (ch.match(/\b[A-Z]{2}\b/g) || []).map(v => v.toUpperCase());
+          const listedStates = (ch.match(/\b[A-Z]{2}\b/g) || [])
+            .map(v => v.toUpperCase())
+            .filter(state => US_STATE_CODES.has(state));
+          const sts = alertStates.length ? alertStates : listedStates;
           return !sts.length || sts.some(st => on.includes(st));
         });
         return {...a, areaChunks: filtered};
