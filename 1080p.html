@@ -1274,6 +1274,7 @@
       // Fetch only weather.gov alerts
       let alertsRaw = await fetchWeatherAlerts();
       registerOfficesFromAlerts(alertsRaw);
+      const alertsForCounts = applyOfficeFilters(applyStateToggles(alertsRaw));
       let filteredAlerts = filterAlerts(alertsRaw);
 
       // Apply settings toggles (from menu selections)
@@ -1321,7 +1322,7 @@
         currentAreaIndex = 0;
       }
 
-      updateAlertCounts(alertsToDisplay);
+      updateAlertCounts(alertsForCounts);
       console.log("Active Alerts Count:", alertsToDisplay.length);
       console.log("[Cycle] alertsToDisplay", alertsToDisplay.map(a => a.eventType));
       console.log("[Cycle] selectedCategories", selectedCategories);
