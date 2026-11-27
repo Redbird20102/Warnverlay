@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -10,48 +10,61 @@
     body {
       font-family: 'Bebas Neue', sans-serif;
       text-align: center;
-      background: linear-gradient(135deg, #2c0000 0%, #660000 100%);
+      background: linear-gradient(135deg, #000000 0%, #4b0000 100%);
+      background-repeat: no-repeat;
+      background-attachment: fixed;
+      background-size: cover;
       margin: 0;
       padding: 2em;
+      box-sizing: border-box;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
     }
     h1 {
       font-family: 'Bebas Neue', sans-serif;
       font-size: 3em;
-      color: #ff4d4d;
+      color: #ffffff;
       margin-bottom: 0.5em;
-      text-shadow: 0 0 10px #ff4d4d, 0 0 20px #660000;
+      text-shadow: 0 0 30px #ff0000, 0 0 30px #660000;
     }
     p {
-      font-size: 1.2em;
+      font-size: 2.2em;
       color: #fff;
-      text-shadow: 0 0 5px #660000;
+      text-shadow: 0 0 40px #ff0000;
+      font-weight: bold;
     }
     .resolution-container {
       margin-top: 1em;
       display: flex;
-      flex-direction: column;
-      align-items: center;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 20px;
     }
     .resolution {
       display: block;
-      width: 220px;
-      padding: 12px;
-      margin: 10px 0;
-      background: linear-gradient(135deg, #800000 60%, #ff4d4d 100%);
-      border: 2px solid #ff4d4d;
+      width: 320px;
+      box-sizing: border-box;
+      padding: 30px;
+      margin: 0;
+      background: linear-gradient(135deg, #3f0000 60%, #ff0000 100%);
+      border: 3px solid #ff4d4d;
       text-decoration: none;
       color: #fff;
-      font-size: 1.3em;
+      font-size: 1.7em;
       font-family: 'Bebas Neue', sans-serif;
       font-weight: bold;
       letter-spacing: 1px;
       box-shadow: 0 0 10px #660000, 0 0 20px #ff4d4d33;
       transition: background 0.3s, color 0.3s, box-shadow 0.3s;
       cursor: pointer;
-      border-radius: 8px;
+      border-radius: 15px;
     }
     .resolution:hover {
-      background: linear-gradient(135deg, #ff4d4d 60%, #800000 100%);
+      background: linear-gradient(135deg, #000000 60%, #5c0000 100%);
       color: #fff;
       box-shadow: 0 0 20px #ff4d4d, 0 0 40px #66000099;
       border-color: #fff;
@@ -98,7 +111,7 @@
       margin: 0 0 1.4em;
       line-height: 1.65;
       color: #f6f0e7;
-      font-size: 1.05rem;
+      font-size: 2rem;
       letter-spacing: 0.02em;
     }
     .modal-close {
@@ -133,13 +146,13 @@
 <body>
   <div class="modal-backdrop" id="updateModal">
     <div class="modal-box">
-      <h2>Overlay Creator Update</h2>
-      <p>A new update is out on Overlay Creator! we adjusted the layout so it looks alot more easier for everyone! Tutorial coming soon!</p>
-      <button class="modal-close" onclick="closeUpdateModal()">Close</button>
+      <h2>Major Update!</h2>
+      <p>Pop Up Alerts are here! Visit the Pop Up Alerts Creator to make your own. We've also fixed several bugs in the editors. Enjoy!</p>
+      <button class="modal-close" onclick="closeUpdateModal()">I've Seen It</button>
     </div>
   </div>
   <script>
-    const UPDATE_MODAL_VERSION = '2026-09-11';
+    const UPDATE_MODAL_VERSION = '2026-11-26';
     const UPDATE_MODAL_KEY = `warnverlayOverlayCreatorUpdateDismissed-${UPDATE_MODAL_VERSION}`;
 
     function closeUpdateModal() {
@@ -177,14 +190,16 @@
     <a href="1440p.html" class="resolution">1440p</a>
     <a href="2160p.html" class="resolution">2160p (4K)</a>
     <a href="warnings.html" class="resolution">Pop Up Alerts</a>
-    <a href="overlayeditor.html" class="resolution">Overlay Creator</a>
+    <a href="overlayeditor.html" class="resolution">Background Alerts Creator</a>
+    <a href="popupalertseditor.html" class="resolution">Pop Up Alerts Creator</a>
     <a href="usalertmap.html" class="resolution">US Alert Map</a>
     <a href="canadaalerts1080p.html" class="resolution">Canada Alerts 1080p</a>
-    <a href="test.html" class="resolution">Test Pop up Alerts</a>
+    <a href="popupalertstest.html" class="resolution">Test Pop up Alerts</a>
     <a href="https://youtu.be/AtTtNPobqZg?si=YlqQvtqt_UUjDz5Y" class="resolution">video tutorial</a>
     <a href="https://discord.gg/V5BaXF5jUK" class="resolution">discord server</a>
   </div>
 </body>
 </html>
+
 
 
