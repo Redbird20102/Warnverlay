@@ -1389,18 +1389,6 @@
             color: #888;
             padding: 6px 2px;
         }
-        /* Import folder button */
-        #importFolderBtn {
-            background-color: #20c997;
-            color: #fff;
-            border: none;
-            padding: 6px 12px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 13px;
-            transition: background-color 0.2s;
-        }
-        #importFolderBtn:hover { background-color: #17a589; }
         /* ===== Alert Type Selector Modal ===== */
         .modal-overlay {
             position: fixed;
@@ -1608,16 +1596,14 @@
             </div>
             <div class="toolbar-group">
                 <span class="toolbar-group-label">Files</span>
-                <button type="button" id="importFolderBtn" title="Import designs from a folder without changing its files">📂 Open designs folder</button>
+                <button type="button" id="exportOverlayBtn" style="background-color:#28a745;font-weight:bold;" title="Download all designs as a ZIP file">⬇ Download ZIP</button>
                 <input type="file" id="warnverlayTemplateInput" accept=".html,text/html" style="display:none">
                 <input type="file" id="warningsTemplateInput" accept=".html,text/html" style="display:none">
                 <input type="file" id="popupAlertTestTemplateInput" accept=".html,text/html" style="display:none">
                 <button type="button" id="selectAlertTypeBtn" style="background-color:#6f42c1;" title="Choose the warning type you are designing">⚠ Choose alert</button>
-                <button type="button" id="exportOverlayBtn" style="background-color:#28a745;font-weight:bold;" title="Save all designs as a ZIP file">💾 Save ZIP</button>
-                <button type="button" id="saveToFolderBtn" style="background-color:#17a2b8;color:#fff;" title="Save popupalerts.html, testpopupalerts.html, and their media files into a folder">📁 Save designs to folder</button>
+                <button type="button" id="saveToFolderBtn" style="background-color:#17a2b8;color:#fff;" title="Choose a folder to save popupalerts.html, testpopupalerts.html, and their media files">📁 Choose save folder…</button>
                 <button type="button" id="clearSavedDesignsBtn" style="background-color:#dc3545;" title="Clear autosaved alert designs from this browser. Exported files are not affected.">Clear auto-saved designs</button>
             </div>
-            <input type="file" id="folderFileInput" webkitdirectory multiple style="display:none">
             <div class="toolbar-group">
                 <span class="toolbar-group-label">Export image</span>
                 <label title="The PNG uses a transparent background and includes only the canvas">
@@ -10551,7 +10537,7 @@
                     const response = await fetch('./popupalerts.html');
                     if (!response.ok) throw new Error(`HTTP ${response.status}`);
                     const html = await response.text();
-                    if (!html.includes('function pollAlerts()') || !html.includes('id="overlayAudio"')) {
+                    if (!/function\s+pollAlerts\s*\(/.test(html) || !html.includes('id="overlayAudio"')) {
                         throw new Error('The project popupalerts.html template is invalid.');
                     }
                     return html;
@@ -10581,8 +10567,8 @@
                     }
                     try {
                         const html = await file.text();
-                        if (!html.includes('function pollAlerts()') || !html.includes('id="overlayAudio"')) {
-                            throw new Error('The selected file is not a valid popup popupalerts.html template.');
+                        if (!/function\s+pollAlerts\s*\(/.test(html) || !html.includes('id="overlayAudio"')) {
+                            throw new Error('The selected file is not a valid popupalerts.html template.');
                         }
                         resolve(html);
                     } catch (error) {
@@ -12132,13 +12118,19 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                 const a = document.createElement('a');
                 a.href = url;
                 a.download = 'custom-popup-alerts.zip';
-                a.style.display = 'none';
+                a.hidden = true;
                 document.body.appendChild(a);
                 a.click();
-                document.body.removeChild(a);
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                setTimeout(() => {
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                }, 60000);
 
-                alert('Export complete! ' + designCount + ' alert type(s) designed.\nThe ZIP contains popupalerts.html, testpopupalerts.html, one named CSS file per alert, and the required custom media/audio files.');
+                const exportButton = document.getElementById('exportOverlayBtn');
+                exportButton.textContent = '✓ ZIP downloaded';
+                setTimeout(() => {
+                    exportButton.textContent = '⬇ Download ZIP';
+                }, 2000);
                 renderDesignedAlertsPanel();
             } catch (err) {
                 console.error('Export failed:', err);
@@ -12760,9 +12752,6 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             return { alertTypes, mediaCount: mediaFiles.length };
         }
 
-        document.getElementById('importFolderBtn').addEventListener('click', () => {
-            document.getElementById('folderFileInput').click();
-        });
         document.getElementById('clearSavedDesignsBtn').addEventListener('click', (event) => {
             event.stopPropagation();
             if (!confirm('Clear all autosaved alert designs, images, audio, and alert-name text from this browser? Exported files are not affected.')) return;
@@ -12789,13 +12778,6 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             syncAlertAudioControls();
             renderAlertTextPanel();
             localStorage.removeItem(POPUP_EDITOR_STORAGE_KEY);
-        });
-
-        document.getElementById('folderFileInput').addEventListener('change', (e) => {
-            const files = Array.from(e.target.files || []);
-            if (files.length) processImportedFolder(files);
-            // Reset so the same folder can be re-imported
-            e.target.value = '';
         });
 
         // ---- Event listeners ----

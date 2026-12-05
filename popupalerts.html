@@ -413,6 +413,7 @@
     let alertQueue = [], isOverlayActive = false, initialLoad = true;
     let pollInProgress = false;
     let pollRequested = false;
+    let pendingWebSocketAlerts = null;
 
     const issuedSevereAlerts       = {};
     const issuedTornadoAlerts      = {};
@@ -1803,7 +1804,7 @@
             const parsed = parseWarnverlayPayload(event.data);
             if (!parsed) return;
             wsAlerts = parsed;
-            try { pollAlerts(); } catch (e) {}
+            try { pollAlerts(parsed); } catch (e) {}
           });
 
           wsSocket.addEventListener('close', () => {
@@ -1941,16 +1942,19 @@
     }
 
     // Main pollAlerts logic: use unified fetchWeatherAlerts
-    async function pollAlerts() {
+    async function pollAlerts(webSocketAlerts) {
       if (pollInProgress) {
+        if (Array.isArray(webSocketAlerts)) {
+          pendingWebSocketAlerts = webSocketAlerts;
+        }
         pollRequested = true;
         return;
       }
       pollInProgress = true;
       pollRequested = false;
-      let scheduled = false;
+      let nextPollDelay = 2000;
       try {
-        let alerts = await fetchWeatherAlerts();
+        let alerts = Array.isArray(webSocketAlerts) ? webSocketAlerts : await fetchWeatherAlerts();
         if (Array.isArray(alerts) && alerts.length) {
           const filtered = applyOfficeFilters(alerts);
           registerOfficesFromAlerts(filtered);
@@ -1958,8 +1962,7 @@
         }
         if (!alerts || !alerts.length) {
           // no alerts yet – poll again sooner
-          setTimeout(() => { pollInProgress = false; pollAlerts(); }, 1800);
-          scheduled = true;
+          nextPollDelay = 1800;
           return;
         }
 
@@ -2825,6 +2828,12 @@
 
       });
 
+      if (Array.isArray(webSocketAlerts)) {
+        // WebSocket snapshots omit the separately fetched MCD/MPD feed.
+        Object.keys(issuedMesoscaleDiscussionAlerts).forEach(key => currentFeedKeys.add(key));
+        Object.keys(issuedMesoscalePrecipitationDiscussionAlerts).forEach(key => currentFeedKeys.add(key));
+      }
+
       // cleanup vanished alerts
       [
         issuedSevereAlerts,
@@ -2859,15 +2868,17 @@
       } catch (e) {
         // ignore individual errors but keep loop running
       } finally {
-        if (!scheduled) {
-          pollInProgress = false;
-          if (pollRequested) {
-            pollRequested = false;
-            setTimeout(pollAlerts, 0);
-          } else {
-            // poll more frequently now that basic logic is in place
-            setTimeout(pollAlerts, 2000);
-          }
+        pollInProgress = false;
+        if (Array.isArray(pendingWebSocketAlerts)) {
+          const alerts = pendingWebSocketAlerts;
+          pendingWebSocketAlerts = null;
+          pollRequested = false;
+          setTimeout(() => pollAlerts(alerts), 0);
+        } else if (pollRequested) {
+          pollRequested = false;
+          setTimeout(pollAlerts, 0);
+        } else {
+          setTimeout(pollAlerts, nextPollDelay);
         }
       }
     }
