@@ -677,7 +677,7 @@
             display: block;
         }
 
-        .media-library-item {
+        .media-canvas-item {
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -689,23 +689,36 @@
             font-size: 11px;
         }
 
-        .media-library-item .tag {
+        .media-canvas-item .tag {
             font-size: 10px;
             color: #666;
             flex-shrink: 0;
         }
 
-        .media-library-item button {
-            padding: 3px 8px;
-            font-size: 11px;
+        .media-canvas-item > span:last-child {
+            display: flex;
+            flex: 0 0 auto;
+            gap: 4px;
+        }
+
+        .media-canvas-item button {
+            padding: 2px 6px;
+            font-size: 10px;
             border-radius: 4px;
             border: 1px solid #ccc;
             background: #fff;
             cursor: pointer;
+            white-space: nowrap;
         }
 
-        .media-library-item button:hover {
+        .media-canvas-item button:hover {
             background: #e9ecef;
+        }
+
+        .media-remove-button {
+            display: inline-flex;
+            width: auto;
+            padding: 5px 10px;
         }
 
         .box.colliding {
@@ -1587,8 +1600,10 @@
             <div class="toolbar-group">
                 <span class="toolbar-group-label">Alert audio</span>
                 <input type="file" id="alertAudioInput" accept="audio/*" style="display:none">
-                <button type="button" id="chooseAlertAudioBtn" title="Set audio for the selected alert">Choose audio</button>
-                <button type="button" id="removeAlertAudioBtn" title="Use the default audio for the selected alert">Remove audio</button>
+                <input type="file" id="alertUpgradedAudioInput" accept="audio/*" style="display:none">
+                <button type="button" id="chooseAlertAudioBtn" title="Import New Incoming Alert audio for the selected alert">New Alert audio</button>
+                <button type="button" id="chooseAlertUpgradedAudioBtn" title="Import upgraded alert audio for the selected alert">Upgraded Alert audio</button>
+                <button type="button" id="removeAlertAudioBtn" title="Remove New incoming and upgraded custom audio">Remove audio</button>
                 <span id="alertAudioStatus" style="font-size:11px;color:#6c757d;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Choose an alert first</span>
             </div>
             <div class="toolbar-group">
@@ -1600,7 +1615,7 @@
                 <button type="button" id="selectAlertTypeBtn" style="background-color:#6f42c1;" title="Choose the warning type you are designing">⚠ Choose alert</button>
                 <button type="button" id="exportOverlayBtn" style="background-color:#28a745;font-weight:bold;" title="Save all designs as a ZIP file">💾 Save ZIP</button>
                 <button type="button" id="saveToFolderBtn" style="background-color:#17a2b8;color:#fff;" title="Save popupalerts.html, testpopupalerts.html, and their media files into a folder">📁 Save designs to folder</button>
-                <button type="button" id="clearSavedDesignsBtn" style="background-color:#dc3545;" title="Clear autosaved alert designs from this browser. Exported files and the media library are not affected.">Clear auto-saved designs</button>
+                <button type="button" id="clearSavedDesignsBtn" style="background-color:#dc3545;" title="Clear autosaved alert designs from this browser. Exported files are not affected.">Clear auto-saved designs</button>
             </div>
             <input type="file" id="folderFileInput" webkitdirectory multiple style="display:none">
             <div class="toolbar-group">
@@ -2526,6 +2541,7 @@
         let defaultSkewY = 0;
         let canvasImage = null;
         let canvasImageState = null;
+        let canvasMediaItems = [];
         let nextGroupId = 1;
         let nextBoxId = 1;
 
@@ -2542,10 +2558,6 @@
         };
         let selectionMotionPathPreview = null;
 
-        const MEDIA_LIBRARY_KEY = 'warnverlay_media_library_v1';
-        /** Keep entries small so localStorage survives; large videos stay on-canvas / session only */
-        const MAX_MEDIA_DATAURL_CHARS = 650000;
-        let mediaLibrary = [];
         let nwsOfficesJsonText = '';
         const FONT_FAMILY_STORAGE_KEY = 'warnverlay_font_families_v1';
         const DEFAULT_FONT_FAMILY_OPTIONS = [
@@ -2961,29 +2973,6 @@
                 });
         }
 
-        function loadMediaLibraryFromStorage() {
-            try {
-                const raw = localStorage.getItem(MEDIA_LIBRARY_KEY);
-                if (!raw) {
-                    mediaLibrary = [];
-                    return;
-                }
-                const parsed = JSON.parse(raw);
-                mediaLibrary = Array.isArray(parsed) ? parsed : [];
-            } catch (_) {
-                mediaLibrary = [];
-            }
-        }
-
-        function saveMediaLibraryToStorage() {
-            try {
-                const serializable = mediaLibrary.filter((e) => e && e.dataUrl && !e.ephemeral);
-                localStorage.setItem(MEDIA_LIBRARY_KEY, JSON.stringify(serializable));
-            } catch (err) {
-                console.warn('Media library not saved (storage full or disabled):', err);
-            }
-        }
-
         function generateMediaId() {
             return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
         }
@@ -2996,46 +2985,47 @@
                 .replace(/"/g, '&quot;');
         }
 
-        function maybeAddToMediaLibrary({ name, mime, dataUrl }) {
-            if (!dataUrl || dataUrl.length > MAX_MEDIA_DATAURL_CHARS) {
-                return { saved: false, reason: 'Too large for browser storage — use on canvas only, or use a smaller clip.' };
-            }
-            const mt = mime || '';
-            const entry = {
-                id: generateMediaId(),
-                name: name || (mt.startsWith('video') ? 'Video' : 'Image'),
-                mime: mime || 'application/octet-stream',
-                dataUrl,
-                ephemeral: false,
-            };
-            mediaLibrary.unshift(entry);
-            saveMediaLibraryToStorage();
-            renderMediaPanel();
-            return { saved: true, entry };
+        function setSelectedCanvasMedia(state, render = true) {
+            canvasImageState = state || null;
+            canvasImage = canvasImageState ? canvasImageState.element : null;
+            canvasMediaItems.forEach((item) => {
+                item.element.classList.toggle('selected', item === canvasImageState);
+            });
+            if (render) renderMediaPanel();
         }
 
-        function removeMediaLibraryEntry(id) {
-            mediaLibrary = mediaLibrary.filter((e) => e.id !== id);
-            saveMediaLibraryToStorage();
-            renderMediaPanel();
-        }
-
-        function removeCanvasMedia() {
-            if (canvasImageState?.revokeSrc) {
+        function removeCanvasMedia(state = canvasImageState) {
+            if (!state) return;
+            if (state.revokeSrc) {
                 try {
-                    URL.revokeObjectURL(canvasImageState.revokeSrc);
+                    URL.revokeObjectURL(state.revokeSrc);
                 } catch (_) {}
             }
-            if (canvasImage) {
-                canvasImage.remove();
-                canvasImage = null;
+            state.element.remove();
+            const removedIndex = canvasMediaItems.indexOf(state);
+            if (removedIndex >= 0) canvasMediaItems.splice(removedIndex, 1);
+            if (state === canvasImageState) {
+                setSelectedCanvasMedia(canvasMediaItems[Math.max(0, removedIndex - 1)] || canvasMediaItems[0] || null, false);
             }
-            canvasImageState = null;
+            renderMediaPanel();
+        }
+
+        function clearCanvasMedia(revokeSources = true) {
+            canvasMediaItems.forEach((state) => {
+                if (revokeSources && state.revokeSrc) {
+                    try {
+                        URL.revokeObjectURL(state.revokeSrc);
+                    } catch (_) {}
+                }
+                state.element.remove();
+            });
+            canvasMediaItems = [];
+            setSelectedCanvasMedia(null, false);
             renderMediaPanel();
         }
 
         function deselectCanvasMediaVisual() {
-            if (canvasImage) canvasImage.classList.remove('selected');
+            canvasMediaItems.forEach((item) => item.element.classList.remove('selected'));
             renderMediaPanel();
         }
 
@@ -3046,19 +3036,17 @@
             const state = canvasImageState;
             const hasMedia = !!(canvasImage && state);
 
-            let html = '<p style="font-size:12px;color:#666;margin:0 0 8px;">Paste onto the canvas, use the toolbar <b>+ Add image/video</b>, or place from the library.</p>';
+            let html = '<p style="font-size:12px;color:#666;margin:0 0 8px;">Paste one or more images onto the canvas, or use <b>+ Image or video</b>.</p>';
 
-            html += '<label style="font-size:12px;display:block;margin-bottom:6px;">Library (saved in this browser)</label>';
-            if (!mediaLibrary.length) {
-                html += '<p style="font-size:11px;color:#888;margin:0 0 8px;">No items yet — add files under  ~0.5MB data size for storage.</p>';
-            } else {
-                mediaLibrary.forEach((ent) => {
-                    const typeLabel = (ent.mime || '').startsWith('video') ? 'Video' : 'Image';
-                    html += `<div class="media-library-item" data-lib-id="${ent.id}">
-                        <span title="${escapeHtml(ent.name)}">${escapeHtml(ent.name.slice(0, 28))}${ent.name.length > 28 ? '…' : ''}<span class="tag">${typeLabel}</span></span>
+            if (canvasMediaItems.length) {
+                html += '<label style="font-size:12px;font-weight:bold;display:block;margin:12px 0 6px;">Images and videos on canvas</label>';
+                canvasMediaItems.forEach((item, index) => {
+                    const name = item.fileName || `${item.mediaType === 'video' ? 'Video' : 'Image'} ${index + 1}`;
+                    html += `<div class="media-canvas-item">
+                        <span title="${escapeHtml(name)}">${escapeHtml(name.slice(0, 24))}${name.length > 24 ? '…' : ''}<span class="tag">${item.mediaType === 'video' ? 'Video' : 'Image'}</span></span>
                         <span>
-                            <button type="button" class="lib-place" data-id="${ent.id}">Place</button>
-                            <button type="button" class="lib-del" data-id="${ent.id}">Delete</button>
+                            <button type="button" class="media-select-canvas" data-media-id="${item.id}">${item === canvasImageState ? 'Selected' : 'Select'}</button>
+                            <button type="button" class="media-remove-canvas" data-media-id="${item.id}">Remove</button>
                         </span>
                     </div>`;
                 });
@@ -3105,54 +3093,23 @@
                 } else {
                     html += '<p style="font-size:12px;color:#888;margin-top:8px;">Chroma key is available for images only.</p>';
                 }
-                html += '<button type="button" id="removeCanvasMediaBtn" style="margin-top:10px;padding:6px 10px;width:100%;border-radius:4px;border:1px solid #dc3545;background:#fff;color:#c82333;cursor:pointer;font-size:13px;">Remove from canvas</button>';
+                html += '<button type="button" id="removeCanvasMediaBtn" class="media-remove-button" title="Remove selected media from the canvas" style="margin-top:10px;border-radius:4px;border:1px solid #dc3545;background:#fff;color:#c82333;cursor:pointer;font-size:13px;">Remove selected</button>';
                 html += '</div>';
             }
 
             panel.innerHTML = html;
 
-            panel.querySelectorAll('.lib-place').forEach((btn) => {
+            panel.querySelectorAll('.media-select-canvas').forEach((btn) => {
                 btn.addEventListener('click', () => {
-                    const id = btn.getAttribute('data-id');
-                    const ent = mediaLibrary.find((e) => e.id === id);
-                    if (!ent) return;
-                    if ((ent.mime || '').startsWith('video')) {
-                        const url = ent.dataUrl;
-                        const vid = document.createElement('video');
-                        vid.preload = 'metadata';
-                        vid.src = url;
-                        vid.onloadedmetadata = () => {
-                            const ar = vid.videoWidth / vid.videoHeight || 1;
-                            createCanvasMedia({
-                                src: url,
-                                mediaType: 'video',
-                                aspectRatio: ar,
-                                naturalWidth: vid.videoWidth,
-                                naturalHeight: vid.videoHeight,
-                                revokeSrc: null,
-                                fileName: ent.name,
-                            });
-                        };
-                    } else {
-                        const im = new Image();
-                        im.onload = () => {
-                            const ar = im.naturalWidth / im.naturalHeight || 1;
-                            createCanvasMedia({
-                                src: ent.dataUrl,
-                                mediaType: 'image',
-                                aspectRatio: ar,
-                                naturalWidth: im.naturalWidth,
-                                naturalHeight: im.naturalHeight,
-                                revokeSrc: null,
-                                fileName: ent.name,
-                            });
-                        };
-                        im.src = ent.dataUrl;
-                    }
+                    const state = canvasMediaItems.find((item) => item.id === btn.getAttribute('data-media-id'));
+                    if (state) setSelectedCanvasMedia(state);
                 });
             });
-            panel.querySelectorAll('.lib-del').forEach((btn) => {
-                btn.addEventListener('click', () => removeMediaLibraryEntry(btn.getAttribute('data-id')));
+            panel.querySelectorAll('.media-remove-canvas').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const state = canvasMediaItems.find((item) => item.id === btn.getAttribute('data-media-id'));
+                    if (state) removeCanvasMedia(state);
+                });
             });
 
             const wRange = panel.querySelector('#mediaWRange');
@@ -3258,8 +3215,8 @@
             naturalHeight = 1,
             revokeSrc = null,
             fileName = '',
-            x = 5,
-            y = 5,
+            x = null,
+            y = null,
             width = null,
             height = null,
             lockAspect = true,
@@ -3275,8 +3232,6 @@
             chromaKeyTolerance = 30,
             originalSrc = null,
         }) {
-            removeCanvasMedia();
-
             const wrapper = document.createElement('div');
             wrapper.className = 'canvas-media-wrapper';
 
@@ -3298,10 +3253,12 @@
             wrapper.appendChild(mediaEl);
 
             const canvasRect = canvas.getBoundingClientRect();
-            let widthPct = width != null ? Math.max(5, Math.min(100, width)) : Math.min(80, (naturalWidth / canvasRect.width) * 100);
-            let heightPct = height != null ? Math.max(5, Math.min(100, height)) : Math.min(80, (naturalHeight / canvasRect.height) * 100);
+            const additionalMedia = canvasMediaItems.length > 0;
+            const maxDefaultSize = additionalMedia ? 40 : 80;
+            let widthPct = width != null ? Math.max(5, Math.min(100, width)) : Math.min(maxDefaultSize, (naturalWidth / canvasRect.width) * 100);
+            let heightPct = height != null ? Math.max(5, Math.min(100, height)) : Math.min(maxDefaultSize, (naturalHeight / canvasRect.height) * 100);
             if (width == null || height == null) {
-                const scale = Math.min(1, 80 / widthPct, 80 / heightPct);
+                const scale = Math.min(1, maxDefaultSize / widthPct, maxDefaultSize / heightPct);
                 widthPct *= scale;
                 heightPct *= scale;
             }
@@ -3312,16 +3269,19 @@
             }
 
             const ar = aspectRatio > 0 ? aspectRatio : naturalWidth / naturalHeight || 1;
-
-            canvasImageState = {
+            const mediaIndex = canvasMediaItems.length;
+            const defaultX = mediaIndex === 0 ? 5 : (mediaIndex % 2 === 1 ? 55 : 5);
+            const defaultY = mediaIndex < 2 ? 5 : 5 + Math.floor((mediaIndex - 1) / 2) * 45;
+            const state = {
+                id: generateMediaId(),
                 element: wrapper,
                 mediaEl,
                 mediaType,
                 mime,
                 src,
                 originalSrc: originalSrc || src,
-                x: Number.isFinite(x) ? x : 5,
-                y: Number.isFinite(y) ? y : 5,
+                x: Math.max(0, Math.min(100 - widthPct, Number.isFinite(x) ? x : defaultX)),
+                y: Math.max(0, Math.min(100 - heightPct, Number.isFinite(y) ? y : defaultY)),
                 width: widthPct,
                 height: heightPct,
                 aspectRatio: ar,
@@ -3353,38 +3313,34 @@
             };
 
             const updateImageStyles = () => {
-                const state = canvasImageState;
-                if (!state) return;
                 state.element.style.left = `${state.x}%`;
                 state.element.style.top = `${state.y}%`;
                 state.element.style.width = `${state.width}%`;
                 state.element.style.height = `${state.height}%`;
-                applyMediaShadowStyle();
+                applyMediaShadowStyle(state);
             };
 
             const clampMediaRect = () => {
-                const st = canvasImageState;
-                if (!st) return;
-                st.width = Math.max(5, Math.min(100 - st.x, st.width));
-                st.height = Math.max(5, Math.min(100 - st.y, st.height));
+                state.width = Math.max(5, Math.min(100 - state.x, state.width));
+                state.height = Math.max(5, Math.min(100 - state.y, state.height));
             };
 
             const handleMove = (moveEvent) => {
-                if (!canvasImageState || !canvasImageState.isDragging) return;
+                if (!state.isDragging) return;
                 const cRect = canvas.getBoundingClientRect();
-                const deltaX = moveEvent.clientX - canvasImageState.dragOffsetX;
-                const deltaY = moveEvent.clientY - canvasImageState.dragOffsetY;
-                canvasImageState.x = Math.max(0, Math.min(100 - canvasImageState.width, (deltaX / cRect.width) * 100));
-                canvasImageState.y = Math.max(0, Math.min(100 - canvasImageState.height, (deltaY / cRect.height) * 100));
+                const deltaX = moveEvent.clientX - state.dragOffsetX;
+                const deltaY = moveEvent.clientY - state.dragOffsetY;
+                state.x = Math.max(0, Math.min(100 - state.width, (deltaX / cRect.width) * 100));
+                state.y = Math.max(0, Math.min(100 - state.height, (deltaY / cRect.height) * 100));
                 updateImageStyles();
             };
 
             const handleResizeMove = (moveEvent) => {
-                if (!canvasImageState || !canvasImageState.resizeHandle) return;
+                if (!state.resizeHandle) return;
                 const cRect = canvas.getBoundingClientRect();
-                const deltaX = ((moveEvent.clientX - canvasImageState.startX) / cRect.width) * 100;
-                const deltaY = ((moveEvent.clientY - canvasImageState.startY) / cRect.height) * 100;
-                const st = canvasImageState;
+                const deltaX = ((moveEvent.clientX - state.startX) / cRect.width) * 100;
+                const deltaY = ((moveEvent.clientY - state.startY) / cRect.height) * 100;
+                const st = state;
                 const h = st.resizeHandle;
 
                 st.x = st.startLeft;
@@ -3417,9 +3373,8 @@
             };
 
             const handleUp = () => {
-                if (!canvasImageState) return;
-                canvasImageState.isDragging = false;
-                canvasImageState.resizeHandle = null;
+                state.isDragging = false;
+                state.resizeHandle = null;
                 document.removeEventListener('mousemove', handleMove);
                 document.removeEventListener('mousemove', handleResizeMove);
                 document.removeEventListener('mouseup', handleUp);
@@ -3431,7 +3386,7 @@
                 if (event.target.closest && event.target.closest('.resize-handle')) return;
                 event.preventDefault();
                 event.stopPropagation();
-                const state = canvasImageState;
+                setSelectedCanvasMedia(state, false);
                 const imgRect = wrapper.getBoundingClientRect();
                 state.isDragging = true;
                 state.dragOffsetX = event.clientX - imgRect.left;
@@ -3449,7 +3404,7 @@
                     if (event.button !== 0) return;
                     event.preventDefault();
                     event.stopPropagation();
-                    const state = canvasImageState;
+                    setSelectedCanvasMedia(state);
                     state.resizeHandle = handleName;
                     state.startX = event.clientX;
                     state.startY = event.clientY;
@@ -3473,13 +3428,13 @@
                     syncBoxSelectionClasses();
                     renderBoxList();
                 }
-                wrapper.classList.add('selected');
-                renderMediaPanel();
+                setSelectedCanvasMedia(state);
             });
 
-            updateImageStyles();
             canvas.appendChild(wrapper);
-            canvasImage = wrapper;
+            canvasMediaItems.push(state);
+            setSelectedCanvasMedia(state, false);
+            updateImageStyles();
 
             if (mediaType === 'video' && mediaEl instanceof HTMLVideoElement) {
                 mediaEl.play().catch(() => {});
@@ -3488,7 +3443,7 @@
             renderMediaPanel();
         }
 
-        /** Raw file size ceiling for embedding as data URL into localStorage-backed library (~0.9MB). */
+        /** Raw file size ceiling for keeping media as localStorage-backed data URLs. */
         const MAX_MEDIA_FILE_RAW_BYTES = 900000;
 
         function processUserMediaFile(file) {
@@ -3499,13 +3454,7 @@
                 return;
             }
 
-            const fromDataUrl = (dataUrl, storeInLibrary) => {
-                if (storeInLibrary) {
-                    const r = maybeAddToMediaLibrary({ name, mime, dataUrl });
-                    if (!r.saved && r.reason) {
-                        console.info(r.reason);
-                    }
-                }
+            const fromDataUrl = (dataUrl) => {
                 if (mime.startsWith('video/')) {
                     const vid = document.createElement('video');
                     vid.preload = 'metadata';
@@ -3541,7 +3490,7 @@
 
             if (file.size <= MAX_MEDIA_FILE_RAW_BYTES) {
                 const reader = new FileReader();
-                reader.onload = (ev) => fromDataUrl(ev.target.result, true);
+                reader.onload = (ev) => fromDataUrl(ev.target.result);
                 reader.readAsDataURL(file);
                 return;
             }
@@ -3562,9 +3511,7 @@
                         fileName: name,
                     });
                 };
-                alert(
-                    'This file is large — it stays on this canvas for this tab only (not saved to the sidebar library).\nCompress or shorten the clip, or split into smaller files if you want it stored locally.',
-                );
+                alert('This large file will only be available in this tab. Export your design before closing the tab.');
                 return;
             }
             const im = new Image();
@@ -3581,20 +3528,20 @@
                 });
             };
             im.src = blobUrl;
-            alert(
-                'This image is large — it stays on this canvas for this tab only (browser storage skipped).\nUse a smaller file to add it to the Media library permanently.',
-            );
+            alert('This large image will only be available in this tab. Export your design before closing the tab.');
         }
 
         /** Kept name for callers (paste uses this shape) */
-        function createCanvasImage(src, aspectRatio, naturalWidth, naturalHeight) {
+        function createCanvasImage(src, aspectRatio, naturalWidth, naturalHeight, fileName = 'Pasted image', mime = 'image/png') {
             createCanvasMedia({
                 src,
                 mediaType: 'image',
+                mime,
                 aspectRatio,
                 naturalWidth,
                 naturalHeight,
                 revokeSrc: null,
+                fileName,
             });
         }
         /** Single bounding-frame UI for fully selected groups (shown above member boxes). */
@@ -3996,6 +3943,11 @@
             renderStoryboardPanel();
         }
 
+        function scrollSelectedBoxIntoView() {
+            const activeItem = boxList?.querySelector('.box-item.active');
+            if (activeItem) activeItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+
         function selectSingleBox(box) {
             deselectCanvasMediaVisual();
             selectedBox = box || null;
@@ -4005,6 +3957,7 @@
             console.log('[debug] selectSingleBox ->', box ? box.id : null, box ? box.text : null, 'selectedBoxes:', Array.from(selectedBoxes).map(b=>b.id));
             syncBoxSelectionClasses();
             renderBoxList();
+            scrollSelectedBoxIntoView();
             syncToolbarFromSelectedBox();
             renderStoryboardPanel();
         }
@@ -4018,6 +3971,7 @@
             console.log('[debug] addBoxToSelection ->', box.id, 'selectedBoxes:', Array.from(selectedBoxes).map(b=>b.id));
             syncBoxSelectionClasses();
             renderBoxList();
+            scrollSelectedBoxIntoView();
             syncToolbarFromSelectedBox();
             renderStoryboardPanel();
         }
@@ -4357,7 +4311,7 @@
             return true;
         }
 
-        function pasteImageBlob(blob, mime = blob?.type || '') {
+        function pasteImageBlob(blob, mime = blob?.type || '', fileName = 'Pasted image') {
             if (!blob || !mime.startsWith('image/')) return false;
             const reader = new FileReader();
             reader.onerror = () => {
@@ -4377,7 +4331,7 @@
                 };
                 image.onload = () => {
                     const aspectRatio = image.naturalWidth / image.naturalHeight || 1;
-                    createCanvasImage(reader.result, aspectRatio, image.naturalWidth, image.naturalHeight);
+                    createCanvasImage(reader.result, aspectRatio, image.naturalWidth, image.naturalHeight, fileName, mime);
                 };
                 image.src = reader.result;
             };
@@ -4399,12 +4353,14 @@
             if (!navigator.clipboard?.read) return false;
             try {
                 const clipboardItems = await navigator.clipboard.read();
+                let pastedAny = false;
                 for (const clipboardItem of clipboardItems) {
                     const imageType = clipboardItem.types.find((type) => type.startsWith('image/'));
                     if (!imageType) continue;
                     const blob = await clipboardItem.getType(imageType);
-                    return pasteImageBlob(blob, imageType);
+                    pastedAny = pasteImageBlob(blob, imageType) || pastedAny;
                 }
+                return pastedAny;
             } catch (error) {
                 console.warn('Could not read an image from the system clipboard.', error);
             }
@@ -4472,41 +4428,37 @@
                 pendingKeyboardPasteFallback = null;
             }
             const items = event.clipboardData?.items;
-            const files = event.clipboardData?.files;
+            const files = Array.from(event.clipboardData?.files || []).filter((file) =>
+                file.type.startsWith('image/') || file.type.startsWith('video/')
+            );
             const clipboardTypes = Array.from(event.clipboardData?.types || []);
             let needsClipboardReadFallback = clipboardTypes.some((type) => type.startsWith('image/'));
-            if (files) {
-                for (let i = 0; i < files.length; i += 1) {
-                    const file = files[i];
-                    if (pasteImageBlob(file, file.type)) {
-                        event.preventDefault();
-                        return;
-                    }
-                    if (file.type.startsWith('video/')) {
-                        event.preventDefault();
-                        pasteVideoBlob(file, file.type);
-                        return;
-                    }
-                }
+            if (files.length) {
+                event.preventDefault();
+                files.forEach((file) => {
+                    if (file.type.startsWith('image/')) pasteImageBlob(file, file.type, file.name || 'Pasted image');
+                    else pasteVideoBlob(file, file.type);
+                });
+                return;
             }
+            const pastedMedia = [];
             if (items) {
                 for (let i = 0; i < items.length; i += 1) {
                     const item = items[i];
                     const blob = item.getAsFile();
                     const mime = item.type || blob?.type || '';
                     if (mime.startsWith('image/') && !blob) needsClipboardReadFallback = true;
-                    if (mime.includes('video') || blob?.name?.match(/\.(mp4|webm|mov|m4v)$/i)) {
-                        if (!blob) continue;
-                        event.preventDefault();
-                        pasteVideoBlob(blob, mime);
-                        return;
-                    }
-                    if (mime.startsWith('image/') && blob) {
-                        event.preventDefault();
-                        pasteImageBlob(blob, mime);
-                        return;
-                    }
+                    if ((mime.includes('video') || blob?.name?.match(/\.(mp4|webm|mov|m4v)$/i)) && blob) pastedMedia.push({ blob, mime });
+                    else if (mime.startsWith('image/') && blob) pastedMedia.push({ blob, mime });
                 }
+            }
+            if (pastedMedia.length) {
+                event.preventDefault();
+                pastedMedia.forEach(({ blob, mime }) => {
+                    if (mime.startsWith('image/')) pasteImageBlob(blob, mime, blob.name || 'Pasted image');
+                    else pasteVideoBlob(blob, mime);
+                });
+                return;
             }
             const clipboardText = event.clipboardData?.getData('text/plain');
             if (pasteBoxesFromClipboardText(clipboardText)) {
@@ -4529,7 +4481,7 @@
             boxes.forEach((b) => {
                 if (b.element) canvas.appendChild(b.element);
             });
-            if (canvasImage) canvas.appendChild(canvasImage);
+            canvasMediaItems.forEach((state) => canvas.appendChild(state.element));
             raiseGroupOverlay();
             renderBoxList();
         }
@@ -4914,9 +4866,9 @@
             ctx.restore();
         }
 
-        function applyMediaShadowStyle() {
-            if (!canvasImageState || !canvasImageState.element) return;
-            const st = canvasImageState;
+        function applyMediaShadowStyle(state = canvasImageState) {
+            if (!state || !state.element) return;
+            const st = state;
             if (st.dropShadowEnabled && st.dropShadowSize > 0) {
                 const angleRad = (st.dropShadowAngle || 45) * Math.PI / 180;
                 const distance = st.dropShadowDistance || 5;
@@ -4935,9 +4887,8 @@
             }
         }
 
-        function updateCanvasMediaChromaState() {
-            if (!canvasImageState || canvasImageState.mediaType !== 'image') return Promise.resolve();
-            const state = canvasImageState;
+        function updateCanvasMediaChromaState(state = canvasImageState) {
+            if (!state || state.mediaType !== 'image') return Promise.resolve();
             if (!state.chromaKeyEnabled) {
                 state.src = state.originalSrc || state.src;
                 if (state.mediaEl) state.mediaEl.src = state.src;
@@ -5016,7 +4967,7 @@
             st.element.style.top = `${st.y}%`;
             st.element.style.width = `${st.width}%`;
             st.element.style.height = `${st.height}%`;
-            applyMediaShadowStyle();
+            applyMediaShadowStyle(st);
             renderMediaPanel();
         }
 
@@ -5064,14 +5015,14 @@
                 return;
             }
 
-            if (canvasImageState && canvasImageState.mediaEl) {
-                const st = canvasImageState;
+            canvasMediaItems.forEach((st) => {
+                if (!st.mediaEl) return;
                 const mx = (st.x / 100) * ow;
                 const my = (st.y / 100) * oh;
                 const mw = (st.width / 100) * ow;
                 const mh = (st.height / 100) * oh;
                 drawContainMedia(ctx, st.mediaEl, mx, my, mw, mh);
-            }
+            });
 
             // Draw all glow/shadow effects first so they remain behind every shape and text layer.
             boxes.forEach((box) => {
@@ -5330,11 +5281,13 @@
                 this.textOutlineStyle = 'solid';
                 // Text / font properties (used for exporting text overlays or overriding live text elements)
                 this.text = '';
+                this.isTextBox = false;
                 this.fontSize = 32;               // px on 1080p canvas
                 this.fontFamily = "'Bebas Neue', sans-serif";
                 this.fontColor = '#ffffff';
                 this.fontWeight = 'bold';
                 this.textAlign = 'center';
+                this.textTransform = 'none';
             }
 
             createElement() {
@@ -5572,6 +5525,7 @@
                         layer.style.fontSize = `${this.fontSize * pixelScale}px`;
                         layer.style.fontWeight = this.fontWeight;
                         layer.style.textAlign = this.textAlign;
+                        layer.style.textTransform = this.textTransform || 'none';
                         layer.style.whiteSpace = 'pre-wrap';
                         layer.style.justifyContent = this.textAlign === 'left' ? 'flex-start' : (this.textAlign === 'right' ? 'flex-end' : 'center');
                     });
@@ -6172,11 +6126,12 @@
         }
 
         function addText() {
-            const text = prompt('Enter text (use (AlertName), (Areas), (AlertInstructions), or (ExpireTime) for dynamic text):', '(AlertName)');
+            const text = prompt('Enter text (use (AlertName), (Areas), (Description), (AlertInstructions), (Expires), or (ExpireTime) for dynamic text):', '(AlertName)');
             if (!text) return;
             const box = new Box(10, 10, 30, 10, 'transparent', 0, 'transparent', 0, 0, 0, 0);
             box.glowEnabled = false;
             box.text = text;
+            box.isTextBox = true;
             box.fontColor = '#ffffff';
             boxes.push(box);
             box.render();
@@ -7938,6 +7893,7 @@
                         X: ${box.x.toFixed(1)}% (${(box.x * 19.2).toFixed(0)}px) | Y: ${box.y.toFixed(1)}% (${(box.y * 10.8).toFixed(0)}px)<br>
                         W: ${box.width.toFixed(1)}% (${(box.width * 19.2).toFixed(0)}px) | H: ${box.height.toFixed(1)}% (${(box.height * 10.8).toFixed(0)}px)
                     </div>
+                    <div class="shape-box-controls" style="${box.isTextBox ? 'display:none;' : ''}">
                     <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;font-size:13px;" title="Preserve the shape's current width-to-height proportions while resizing.">
                         <input type="checkbox" class="lock-aspect-ratio-input" ${box.lockAspectRatio ? 'checked' : ''}>
                         Lock shape proportions
@@ -8106,6 +8062,7 @@
                             <input type="range" class="property-input drop-shadow-size-input" value="${box.dropShadowSize}" min="0" max="50" step="1">
                         </label>
                     </div>
+                    </div>
                     <div style="margin-top:12px;padding-top:10px;border-top:1px solid #444;">
                         <div style="font-size:12px;font-weight:bold;margin-bottom:6px;color:#7ec8ff;">🎞️ Animation</div>
                         <label style="font-size:12px;display:block;margin:4px 0;">Animation type:
@@ -8121,7 +8078,7 @@
                         </label>
                         <label style="font-size:12px;display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer;">
                             <input type="checkbox" class="animation-loop-input" ${box.animationLoop ? 'checked' : ''}>
-                            Loop Animations
+                            Looping Animations
                         </label>
                     </div>
                     <div style="margin-top:12px;padding-top:10px;border-top:1px solid #444;">
@@ -8129,18 +8086,19 @@
                         <label style="font-size:12px;display:block;margin-bottom:4px;">Text (or token):
                             <input type="text" class="property-input box-text-input" value="${(box.text || '').replace(/"/g,'&quot;')}" placeholder="Areas: (Areas) Tornado: (TornadoWarnings)" style="width:100%;box-sizing:border-box;margin-top:2px;">
                         </label>
-                        <div style="font-size:11px;color:#aaa;margin-bottom:6px;line-height:1.4;">
-                            <strong style="color:#ddd;">Dynamic Tokens (case-sensitive):</strong><br>
-                            • <code>(TornadoWarnings)</code>, <code>(SevereThunderstormWarnings)</code>, <code>(FloodAlerts)</code>, <code>(WinterWeatherAlerts)</code> → displays just the count; add labels around a token, e.g. <code>Tornado: (TornadoWarnings)</code><br>
+                        <div style="font-size:13px;color:#fff;margin-bottom:6px;line-height:1.5;">
+                            <strong style="color:#fff;">Dynamic Tokens (case-insensitive):</strong><br>
                             • Combine text and tokens in one box, e.g. <code>Areas: (Areas) Tornado: (TornadoWarnings)</code><br>
                             • <code>(AlertName)</code> → displays the alert/warning name<br>
                             • <code>(Areas)</code> → displays affected areas<br>
                             • <code>(Concerning)</code> → displays the discussion's concerning text<br>
-                            • <code>(WatchProbability)</code>, <code>(MostProbablePeakTornadoIntensity)</code>, <code>(MostProbablePeakWindGust)</code> → displays mesoscale discussion probability and peak intensity/gust values; long discussion text scrolls left when it exceeds the box<br>
+                            • <code>(WatchProbability)</code>, <code>(MostProbablePeakTornadoIntensity)</code>, <code>(MostProbablePeakWindGust)</code> → displays mesoscale discussion probability and peak intensity/gust values<br>
                             • <code>(MaxHailSize)</code>, <code>(TornadoDamageThreat)</code>, <code>(Tornado)</code>, <code>(FlashFlood)</code>, <code>(FlashFloodDamageThreat)</code>, <code>(ThunderstormDamageThreat)</code>, <code>(MaxWindGust)</code>, <code>(WindThreat)</code>, <code>(HailThreat)</code>, <code>(Hazard)</code>, <code>(Source)</code>, <code>(Impact)</code> → displays the matching value when the alert contains it; damage threat tokens read as a phrase such as “Tornado Damage Threat Catastrophic”; separate optional fields with <code>|</code> or line breaks to hide absent fields and their labels<br>
                             • <code>(AlertInstructions)</code> → displays the alert instructions<br>
                             • <code>(ExpireTime)</code> → displays expiration time<br>
-                            <span style="color:#999;">Any other text will appear as-is on the overlay.</span>
+                            • <code>(Expires)</code> → displays the <code>expires</code> value from the api<br>
+                            • <code>(Description)</code> → displays the <code>description</code> from the api<br>
+                            <span style="color:#fff;">Any other text will appear as-is on the overlay.</span>
                         </div>
                         <label style="font-size:12px;display:block;margin:4px 0;">
                             <input type="checkbox" class="property-input text-gradient-enabled" style="vertical-align:middle;margin-right:8px;" ${box.textGradientEnabled ? 'checked' : ''}>
@@ -8252,6 +8210,13 @@
                                 <option value="left" ${box.textAlign==='left'?'selected':''}>left</option>
                                 <option value="center" ${box.textAlign==='center'?'selected':''}>center</option>
                                 <option value="right" ${box.textAlign==='right'?'selected':''}>right</option>
+                            </select>
+                        </label>
+                        <label style="font-size:12px;display:block;margin:4px 0;">Text case:
+                            <select class="property-input text-transform-input" style="margin-left:6px;">
+                                <option value="none" ${(box.textTransform || 'none') === 'none' ? 'selected' : ''}>As typed</option>
+                                <option value="uppercase" ${box.textTransform === 'uppercase' ? 'selected' : ''}>UPPERCASE</option>
+                                <option value="lowercase" ${box.textTransform === 'lowercase' ? 'selected' : ''}>lowercase</option>
                             </select>
                         </label>
                     </div>
@@ -8655,6 +8620,7 @@
                 const fontSizeInput = item.querySelector('.font-size-input');
                 const fontWeightInput = item.querySelector('.font-weight-input');
                 const textAlignInput = item.querySelector('.text-align-input');
+                const textTransformInput = item.querySelector('.text-transform-input');
 
                 if (fontFamilySearchInput && fontFamilySelect) {
                     fontFamilySearchInput.value = getFontFamilyDisplayName(box.fontFamily);
@@ -8936,6 +8902,12 @@
                 if (textAlignInput) {
                     textAlignInput.addEventListener('change', (e) => {
                         box.textAlign = e.target.value;
+                        box.updateElement();
+                    });
+                }
+                if (textTransformInput) {
+                    textTransformInput.addEventListener('change', (e) => {
+                        box.textTransform = e.target.value || 'none';
                         box.updateElement();
                     });
                 }
@@ -9305,8 +9277,11 @@
         canvas.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (e.target.closest && e.target.closest('.canvas-media-wrapper') && canvasImageState) {
-                if (canvasImage) canvasImage.classList.add('selected');
+            const mediaWrapper = e.target.closest && e.target.closest('.canvas-media-wrapper');
+            if (mediaWrapper) {
+                const state = canvasMediaItems.find((item) => item.element === mediaWrapper);
+                if (!state) return;
+                setSelectedCanvasMedia(state);
                 renderMediaPanel();
                 showContextMenuAt(e.clientX, e.clientY, [{ label: 'Fit to screen', onClick: () => fitCanvasMediaToScreen() }]);
                 return;
@@ -9324,7 +9299,6 @@
         renderGroupedItemsPanel();
 
         loadFontFamilyOptions();
-        loadMediaLibraryFromStorage();
         renderMediaPanel();
 
         // ============ Alert Type Modal & Export System ============
@@ -9495,26 +9469,77 @@
 
         // Stored designs per alert type: { 'Tornado Warning': [ {x,y,width,height,...}, ... ], ... }
         let alertDesigns = {};
-        // Stored media per alert type: { 'Tornado Warning': { src, mediaType, x, y, width, height, aspectRatio, naturalWidth, naturalHeight, lockAspect, fileName } }
+        // additionalItems is optional so existing single-media designs remain compatible.
         let alertMedia = {};
         const POPUP_EDITOR_STORAGE_KEY = 'warnverlay_popup_editor_v1';
         const MAX_PERSISTED_AUDIO_BYTES = 900000;
         let alertAudioSettings = {};
         let alertTextOverrides = {};
 
+        function getAlertMediaItems(media) {
+            if (!media || typeof media !== 'object') return [];
+            if (Array.isArray(media.additionalItems)) {
+                return [media, ...media.additionalItems].filter((item) => item && typeof item.src === 'string');
+            }
+            if (Array.isArray(media.items)) return media.items.filter((item) => item && typeof item.src === 'string');
+            return typeof media.src === 'string' && media.src ? [media] : [];
+        }
+
+        function serializeCanvasMedia(state) {
+            return {
+                src: state.src,
+                mediaType: state.mediaType,
+                mime: state.mime || '',
+                x: state.x,
+                y: state.y,
+                width: state.width,
+                height: state.height,
+                aspectRatio: state.aspectRatio,
+                naturalWidth: state.naturalWidth,
+                naturalHeight: state.naturalHeight,
+                lockAspect: !!state.lockAspect,
+                dropShadowEnabled: !!state.dropShadowEnabled,
+                dropShadowSize: Number(state.dropShadowSize) || 0,
+                dropShadowColor: state.dropShadowColor || '#000000',
+                dropShadowOpacity: Number(state.dropShadowOpacity) || 100,
+                dropShadowAngle: Number(state.dropShadowAngle) || 45,
+                dropShadowDistance: Number(state.dropShadowDistance) || 5,
+                dropShadowSpread: Number(state.dropShadowSpread) || 0,
+                chromaKeyEnabled: !!state.chromaKeyEnabled,
+                chromaKeyColor: state.chromaKeyColor || '#00ff00',
+                chromaKeyTolerance: Number(state.chromaKeyTolerance) || 30,
+                originalSrc: state.originalSrc || state.src,
+                fileName: state.fileName || '',
+            };
+        }
+
+        function applyMediaPathMap(media, mediaPathMap, alertType) {
+            const items = getAlertMediaItems(media);
+            if (!items.length) return null;
+            const pathEntries = mediaPathMap[alertType];
+            const mappedItems = items.map((item, index) => ({
+                ...item,
+                src: Array.isArray(pathEntries)
+                    ? (pathEntries[index] || item.src)
+                    : (index === 0 && typeof pathEntries === 'string' ? pathEntries : item.src),
+            }));
+            return { ...mappedItems[0], additionalItems: mappedItems.slice(1) };
+        }
+
         function persistPopupEditorState() {
             try {
                 const persistentMedia = {};
                 Object.entries(alertMedia).forEach(([alertType, media]) => {
-                    if (media && typeof media.src === 'string' && media.src.startsWith('data:')) {
-                        persistentMedia[alertType] = media;
-                    }
+                    const items = getAlertMediaItems(media).filter((item) => item.src.startsWith('data:'));
+                    if (items.length) persistentMedia[alertType] = { ...items[0], additionalItems: items.slice(1) };
                 });
                 const persistentAudio = {};
                 Object.entries(alertAudioSettings).forEach(([alertType, audio]) => {
-                    if (audio && typeof audio.src === 'string' && audio.src.startsWith('data:')) {
-                        persistentAudio[alertType] = audio;
-                    }
+                    if (!audio) return;
+                    const persistent = { ...audio };
+                    if (!persistent.src || !persistent.src.startsWith('data:')) delete persistent.src;
+                    if (!persistent.upgradedSrc || !persistent.upgradedSrc.startsWith('data:')) delete persistent.upgradedSrc;
+                    if (persistent.src || persistent.upgradedSrc) persistentAudio[alertType] = persistent;
                 });
                 localStorage.setItem(POPUP_EDITOR_STORAGE_KEY, JSON.stringify({
                     version: 1,
@@ -9540,12 +9565,15 @@
                     ]));
                 }
                 if (saved.media && typeof saved.media === 'object' && !Array.isArray(saved.media)) {
-                    alertMedia = Object.fromEntries(Object.entries(saved.media).filter(([, media]) =>
-                        media && typeof media.src === 'string' && media.src.startsWith('data:')));
+                    alertMedia = Object.fromEntries(Object.entries(saved.media).map(([name, media]) => {
+                        const items = getAlertMediaItems(media).filter((item) => item.src.startsWith('data:'));
+                        return [name, items.length ? { ...items[0], additionalItems: items.slice(1) } : null];
+                    }).filter(([, media]) => media));
                 }
                 if (saved.audio && typeof saved.audio === 'object' && !Array.isArray(saved.audio)) {
                     alertAudioSettings = Object.fromEntries(Object.entries(saved.audio).filter(([, audio]) =>
-                        audio && typeof audio.src === 'string' && audio.src.startsWith('data:')));
+                        audio && ((typeof audio.src === 'string' && audio.src.startsWith('data:')) ||
+                            (typeof audio.upgradedSrc === 'string' && audio.upgradedSrc.startsWith('data:')))));
                 }
                 if (saved.alertTextOverrides && typeof saved.alertTextOverrides === 'object' && !Array.isArray(saved.alertTextOverrides)) {
                     alertTextOverrides = Object.fromEntries(Object.entries(saved.alertTextOverrides)
@@ -9565,10 +9593,20 @@
             const status = document.getElementById('alertAudioStatus');
             const removeButton = document.getElementById('removeAlertAudioBtn');
             const chooseButton = document.getElementById('chooseAlertAudioBtn');
+            const chooseUpgradedButton = document.getElementById('chooseAlertUpgradedAudioBtn');
             const audio = currentAlertType ? alertAudioSettings[currentAlertType] : null;
-            if (status) status.textContent = !currentAlertType ? 'Choose an alert first' : audio ? audio.fileName || 'Custom audio selected' : 'Using default audio';
-            if (removeButton) removeButton.disabled = !currentAlertType || !audio;
+            if (status) {
+                if (!currentAlertType) status.textContent = 'Choose an alert first';
+                else if (audio && (audio.src || audio.upgradedSrc)) {
+                    const parts = [];
+                    if (audio.src) parts.push(`Normal: ${audio.fileName || 'selected'}`);
+                    if (audio.upgradedSrc) parts.push(`Upgraded: ${audio.upgradedFileName || 'selected'}`);
+                    status.textContent = parts.join(' | ');
+                } else status.textContent = 'Using default audio';
+            }
+            if (removeButton) removeButton.disabled = !currentAlertType || !audio || (!audio.src && !audio.upgradedSrc);
             if (chooseButton) chooseButton.disabled = !currentAlertType;
+            if (chooseUpgradedButton) chooseUpgradedButton.disabled = !currentAlertType;
         }
 
         function getDefaultAlertTextOverrides(alertType) {
@@ -9653,7 +9691,8 @@
                     const design = alertDesigns[alertType];
                     const hasCustomization = (Array.isArray(design) && design.length > 0) ||
                         !!(alertMedia[alertType] && alertMedia[alertType].src) ||
-                        !!(alertAudioSettings[alertType] && alertAudioSettings[alertType].src) ||
+                        !!(alertAudioSettings[alertType] &&
+                            (alertAudioSettings[alertType].src || alertAudioSettings[alertType].upgradedSrc)) ||
                         !!(alertTextOverrides[alertType] && (alertTextOverrides[alertType].normal || alertTextOverrides[alertType].upgraded));
                     const isDesigned = hasCustomization;
                     const isUnfinished = Array.isArray(design) && design.length === 0 && !hasCustomization;
@@ -9716,7 +9755,8 @@
                 const isSource = alertType === sourceAlertType;
                 const hasDesign = (Array.isArray(alertDesigns[alertType]) && alertDesigns[alertType].length > 0) ||
                     !!(alertMedia[alertType] && alertMedia[alertType].src) ||
-                    !!(alertAudioSettings[alertType] && alertAudioSettings[alertType].src) ||
+                    !!(alertAudioSettings[alertType] &&
+                        (alertAudioSettings[alertType].src || alertAudioSettings[alertType].upgradedSrc)) ||
                     !!(alertTextOverrides[alertType] && (alertTextOverrides[alertType].normal || alertTextOverrides[alertType].upgraded));
                 item.innerHTML = `<span class="dot"></span><span>${escapeHtml(alertType)}</span>${isSource ? '<span class="checkmark">source</span>' : hasDesign ? '<span class="checkmark">✓ designed</span>' : ''}`;
                 if (!isSource) {
@@ -9745,7 +9785,8 @@
             const sourceDesign = alertDesigns[sourceAlertType] || [];
             const sourceHasCustomization = sourceDesign.length > 0 ||
                 !!(alertMedia[sourceAlertType] && alertMedia[sourceAlertType].src) ||
-                !!(alertAudioSettings[sourceAlertType] && alertAudioSettings[sourceAlertType].src) ||
+                !!(alertAudioSettings[sourceAlertType] &&
+                    (alertAudioSettings[sourceAlertType].src || alertAudioSettings[sourceAlertType].upgradedSrc)) ||
                 !!(alertTextOverrides[sourceAlertType] && (alertTextOverrides[sourceAlertType].normal || alertTextOverrides[sourceAlertType].upgraded));
             if (!sourceHasCustomization) {
                 alert(`The source alert "${sourceAlertType}" has no design to copy.`);
@@ -9755,7 +9796,8 @@
             console.log('[debug] copyDesignTo -> from', sourceAlertType, 'to', targetAlertType);
             if ((Array.isArray(alertDesigns[targetAlertType]) && alertDesigns[targetAlertType].length > 0) ||
                 !!(alertMedia[targetAlertType] && alertMedia[targetAlertType].src) ||
-                !!(alertAudioSettings[targetAlertType] && alertAudioSettings[targetAlertType].src) ||
+                !!(alertAudioSettings[targetAlertType] &&
+                    (alertAudioSettings[targetAlertType].src || alertAudioSettings[targetAlertType].upgradedSrc)) ||
                 !!(alertTextOverrides[targetAlertType] && (alertTextOverrides[targetAlertType].normal || alertTextOverrides[targetAlertType].upgraded))) {
                 if (!confirm(`Overwrite the existing design for "${targetAlertType}" with a copy of "${sourceAlertType}"?`)) return;
             }
@@ -9819,6 +9861,7 @@
             }
             alertDesigns[currentAlertType] = boxes.map(box => ({
                 x: box.x, y: box.y, width: box.width, height: box.height,
+                isTextBox: !!box.isTextBox,
                 lockAspectRatio: box.lockAspectRatio,
                 color: box.color,
                 gradientEnabled: box.gradientEnabled,
@@ -9863,6 +9906,7 @@
                 fontColor: box.fontColor,
                 fontWeight: box.fontWeight,
                 textAlign: box.textAlign,
+                textTransform: box.textTransform || 'none',
                 textShadowSize: box.textShadowSize || 0,
                 textShadowColor: box.textShadowColor || '#000000',
                 textDropShadowEnabled: box.textDropShadowEnabled || false,
@@ -9888,32 +9932,9 @@
                     : null
             }));
 
-            if (canvasImageState && canvasImageState.src) {
-                alertMedia[currentAlertType] = {
-                    src: canvasImageState.src,
-                    mediaType: canvasImageState.mediaType,
-                    mime: canvasImageState.mime || '',
-                    x: canvasImageState.x,
-                    y: canvasImageState.y,
-                    width: canvasImageState.width,
-                    height: canvasImageState.height,
-                    aspectRatio: canvasImageState.aspectRatio,
-                    naturalWidth: canvasImageState.naturalWidth,
-                    naturalHeight: canvasImageState.naturalHeight,
-                    lockAspect: !!canvasImageState.lockAspect,
-                    dropShadowEnabled: !!canvasImageState.dropShadowEnabled,
-                    dropShadowSize: Number(canvasImageState.dropShadowSize) || 0,
-                    dropShadowColor: canvasImageState.dropShadowColor || '#000000',
-                    dropShadowOpacity: Number(canvasImageState.dropShadowOpacity) || 100,
-                    dropShadowAngle: Number(canvasImageState.dropShadowAngle) || 45,
-                    dropShadowDistance: Number(canvasImageState.dropShadowDistance) || 5,
-                    dropShadowSpread: Number(canvasImageState.dropShadowSpread) || 0,
-                    chromaKeyEnabled: !!canvasImageState.chromaKeyEnabled,
-                    chromaKeyColor: canvasImageState.chromaKeyColor || '#00ff00',
-                    chromaKeyTolerance: Number(canvasImageState.chromaKeyTolerance) || 30,
-                    originalSrc: canvasImageState.originalSrc || canvasImageState.src,
-                    fileName: canvasImageState.fileName || ''
-                };
+            const savedMediaItems = canvasMediaItems.map(serializeCanvasMedia);
+            if (savedMediaItems.length) {
+                alertMedia[currentAlertType] = { ...savedMediaItems[0], additionalItems: savedMediaItems.slice(1) };
             } else {
                 delete alertMedia[currentAlertType];
             }
@@ -9927,7 +9948,8 @@
             return Object.keys(alertDesigns).filter((alertType) =>
                 (Array.isArray(alertDesigns[alertType]) && alertDesigns[alertType].length > 0) ||
                 !!(alertMedia[alertType] && alertMedia[alertType].src) ||
-                !!(alertAudioSettings[alertType] && alertAudioSettings[alertType].src) ||
+                !!(alertAudioSettings[alertType] &&
+                    (alertAudioSettings[alertType].src || alertAudioSettings[alertType].upgradedSrc)) ||
                 !!(alertTextOverrides[alertType] && (alertTextOverrides[alertType].normal || alertTextOverrides[alertType].upgraded))
             );
         }
@@ -9935,10 +9957,16 @@
         function buildPopupRuntimeCustomizations(mediaPathMap = {}, audioPathMap = {}) {
             const data = {};
             getDesignedAlertTypes().forEach((alertType) => {
-                const media = alertMedia[alertType] ? { ...alertMedia[alertType] } : null;
+                const media = applyMediaPathMap(alertMedia[alertType], mediaPathMap, alertType);
                 const audio = alertAudioSettings[alertType] ? { ...alertAudioSettings[alertType] } : null;
-                if (media) media.src = mediaPathMap[alertType] || media.src;
-                if (audio) audio.src = audioPathMap[alertType] || audio.src;
+                if (audio) {
+                    const paths = audioPathMap[alertType] || {};
+                    if (typeof paths === 'string') audio.src = paths;
+                    else {
+                        if (paths.normal) audio.src = paths.normal;
+                        if (paths.upgraded) audio.upgradedSrc = paths.upgraded;
+                    }
+                }
                 data[alertType] = {
                     boxes: Array.isArray(alertDesigns[alertType]) ? alertDesigns[alertType] : [],
                     media,
@@ -9956,7 +9984,7 @@
             selectedBox = null;
             selectedBoxes = new Set();
             hideGroupOverlay();
-            removeCanvasMedia();
+            clearCanvasMedia(false);
 
             const design = alertDesigns[alertType];
             console.log('[debug] loadDesign ->', alertType, 'hasDesign:', Array.isArray(design) ? design.length : 0);
@@ -9964,6 +9992,10 @@
                 design.forEach(d => {
                     const box = new Box(d.x, d.y, d.width, d.height, d.color,
                         d.outlineWidth, d.outlineColor, d.borderRadius, d.bevel, d.skewX, d.skewY);
+                    box.isTextBox = !!d.isTextBox || !!(
+                        typeof d.text === 'string' && d.text.trim() &&
+                        d.color === 'transparent' && Number(d.outlineWidth) === 0 && d.outlineColor === 'transparent'
+                    );
                     box.lockAspectRatio = d.lockAspectRatio !== false;
                     box.gradientEnabled = !!d.gradientEnabled;
                     box.gradientStyle = d.gradientStyle || 'linear';
@@ -10004,6 +10036,7 @@
                     box.fontColor = d.fontColor || '#ffffff';
                     box.fontWeight = d.fontWeight || 'bold';
                     box.textAlign = d.textAlign || 'center';
+                    box.textTransform = d.textTransform || 'none';
                     box.textShadowSize = d.textShadowSize || 0;
                     box.textShadowColor = d.textShadowColor || '#000000';
                     box.textDropShadowEnabled = !!d.textDropShadowEnabled;
@@ -10034,11 +10067,11 @@
             syncOffCanvasBoxVisibility();
             checkCollisions();
             renderBoxList();
-            if (alertMedia[alertType]) {
-                const mediaCfg = alertMedia[alertType];
+            getAlertMediaItems(alertMedia[alertType]).forEach((mediaCfg) => {
                 createCanvasMedia({
                     src: mediaCfg.src,
                     mediaType: mediaCfg.mediaType,
+                    mime: mediaCfg.mime || '',
                     aspectRatio: mediaCfg.aspectRatio,
                     naturalWidth: mediaCfg.naturalWidth,
                     naturalHeight: mediaCfg.naturalHeight,
@@ -10061,7 +10094,7 @@
                     chromaKeyTolerance: Number(mediaCfg.chromaKeyTolerance) || 30,
                     originalSrc: mediaCfg.originalSrc || mediaCfg.src || '',
                 });
-            }
+            });
             syncAlertAudioControls();
         }
 
@@ -10237,30 +10270,31 @@
             elements.forEach((el) => {
                 let selector = '';
                 let textSelector = '';
-                const hasInlineEventTextTemplate = /\((?:AlertName|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts|Areas|AlertInstructions|ExpireTime)\)/.test(el.text || '') &&
+                const normalizedElementText = (el.text || '').trim().toLowerCase();
+                const hasInlineEventTextTemplate = /\((?:AlertName|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts|Areas|AlertInstructions|ExpireTime|Expires|Description)\)/i.test(el.text || '') &&
                     !/^\([A-Za-z]+\)$/.test((el.text || '').trim());
-                if (el.text === '(TornadoWarnings)') {
+                if (normalizedElementText === '(tornadowarnings)') {
                     selector = '#event-text-tornado-warnings';
                     textSelector = selector;
-                } else if (el.text === '(SevereThunderstormWarnings)') {
+                } else if (normalizedElementText === '(severethunderstormwarnings)') {
                     selector = '#event-text-severe-thunderstorm-warnings';
                     textSelector = selector;
-                } else if (el.text === '(FloodAlerts)') {
+                } else if (normalizedElementText === '(floodalerts)') {
                     selector = '#event-text-flood-alerts';
                     textSelector = selector;
-                } else if (el.text === '(WinterWeatherAlerts)') {
+                } else if (normalizedElementText === '(winterweatheralerts)') {
                     selector = '#event-text-winter-weather-alerts';
                     textSelector = selector;
-                } else if (el.text === '(AlertName)' || hasInlineEventTextTemplate) {
+                } else if (normalizedElementText === '(alertname)' || hasInlineEventTextTemplate) {
                     selector = '#event-text';
                     textSelector = '#event-text';
-                } else if (el.text === '(Areas)') {
+                } else if (normalizedElementText === '(areas)') {
                     selector = '#area-text';
                     textSelector = '#area-text';
-                } else if (el.text === '(AlertInstructions)') {
+                } else if (normalizedElementText === '(alertinstructions)') {
                     selector = '#alert-instructions';
                     textSelector = '#alert-instructions';
-                } else if (el.text === '(ExpireTime)') {
+                } else if (normalizedElementText === '(expiretime)' || normalizedElementText === '(expires)') {
                     selector = '#expire-date-container';
                     textSelector = '#expire-date';
                 }
@@ -10285,6 +10319,7 @@
                     css += `    color: ${el.fontColor || '#ffffff'};\n`;
                     css += `    font-weight: ${el.fontWeight || 'bold'};\n`;
                     css += `    text-align: ${el.textAlign || 'center'};\n`;
+                    css += `    text-transform: ${el.textTransform || 'none'};\n`;
                     
                     let textShadows = [];
                     if ((el.textDropShadowEnabled || false) && (el.textDropShadowSize || 0) > 0) {
@@ -10613,10 +10648,16 @@
         function buildPopupAlertCustomizations(mediaPathMap = {}, audioPathMap = {}) {
             const customizations = {};
             getDesignedAlertTypes().forEach((alertType) => {
-                const media = alertMedia[alertType] ? { ...alertMedia[alertType] } : null;
+                const media = applyMediaPathMap(alertMedia[alertType], mediaPathMap, alertType);
                 const audio = alertAudioSettings[alertType] ? { ...alertAudioSettings[alertType] } : null;
-                if (media) media.src = mediaPathMap[alertType] || media.src;
-                if (audio) audio.src = audioPathMap[alertType] || audio.src;
+                if (audio) {
+                    const paths = audioPathMap[alertType] || {};
+                    if (typeof paths === 'string') audio.src = paths;
+                    else {
+                        if (paths.normal) audio.src = paths.normal;
+                        if (paths.upgraded) audio.upgradedSrc = paths.upgraded;
+                    }
+                }
                 customizations[alertType] = {
                     boxes: Array.isArray(alertDesigns[alertType]) ? alertDesigns[alertType] : [],
                     media,
@@ -10678,13 +10719,13 @@
             ];
             [alertType].filter((type) => type && getDesignedAlertTypes().includes(type)).forEach((alertType) => {
                 const selector = `#popupCustomLayer[data-alert-type=${JSON.stringify(alertType)}]`;
-                const media = alertMedia[alertType];
-                if (media && media.src) {
-                    lines.push(`${selector} .popup-custom-media { left: ${Number(media.x) || 0}%; top: ${Number(media.y) || 0}%; width: ${Math.max(0, Number(media.width) || 0)}%; height: ${Math.max(0, Number(media.height) || 0)}%; }`);
+                getAlertMediaItems(alertMedia[alertType]).forEach((media, index) => {
+                    const mediaSelector = `${selector} .popup-custom-media[data-media-index="${index}"]`;
+                    lines.push(`${mediaSelector} { left: ${Number(media.x) || 0}%; top: ${Number(media.y) || 0}%; width: ${Math.max(0, Number(media.width) || 0)}%; height: ${Math.max(0, Number(media.height) || 0)}%; }`);
                     if (media.dropShadowEnabled && Number(media.dropShadowSize) > 0) {
-                        lines.push(`${selector} .popup-custom-media { filter: drop-shadow(0 0 ${toResponsiveLength(Number(media.dropShadowSize))} ${media.dropShadowColor || '#000000'}); }`);
+                        lines.push(`${mediaSelector} { filter: drop-shadow(0 0 ${toResponsiveLength(Number(media.dropShadowSize))} ${media.dropShadowColor || '#000000'}); }`);
                     }
-                }
+                });
                 (Array.isArray(alertDesigns[alertType]) ? alertDesigns[alertType] : []).forEach((box, index) => {
                     if (!box || !['x', 'y', 'width', 'height'].every((key) => Number.isFinite(Number(box[key])))) return;
                     const boxSelector = `${selector} .popup-custom-box[data-box-index="${index}"]`;
@@ -10741,6 +10782,7 @@
                             `font-family: ${box.fontFamily || "'Bebas Neue', sans-serif"}`,
                             `font-weight: ${box.fontWeight || 'bold'}`,
                             `text-align: ${box.textAlign || 'center'}`,
+                            `text-transform: ${box.textTransform || 'none'}`,
                             'white-space: pre-wrap',
                             `justify-content: ${box.textAlign === 'left' ? 'flex-start' : box.textAlign === 'right' ? 'flex-end' : 'center'}`,
                             `color: ${box.fontColor || '#ffffff'}`
@@ -11026,24 +11068,22 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                 const elements = alertDesigns[alertType] || [];
                 const cls = getAlertCssClass(alertType);
                 const placeholders = {};
-                const mediaCfg = alertMedia[alertType] ? Object.assign({}, alertMedia[alertType]) : null;
-                if (mediaCfg) {
-                    mediaCfg.src = mediaPaths[alertType] || mediaCfg.src;
-                }
+                const mediaCfg = applyMediaPathMap(alertMedia[alertType], mediaPaths, alertType);
                 designData[cls] = {
                     media: mediaCfg,
                     boxes: elements.map(el => {
                         var placeholder = null;
-                        var inlineEventTextTemplate = /\((?:AlertName|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts|Areas|AlertInstructions|ExpireTime)\)/.test(el.text || '') &&
+                        var normalizedElementText = (el.text || '').trim().toLowerCase();
+                        var inlineEventTextTemplate = /\((?:AlertName|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts|Areas|AlertInstructions|ExpireTime|Expires|Description)\)/i.test(el.text || '') &&
                             !/^\([A-Za-z]+\)$/.test((el.text || '').trim());
-                        if (el.text === '(AlertName)') placeholder = 'event-text';
-                        else if (el.text === '(TornadoWarnings)') placeholder = 'event-text-tornado-warnings';
-                        else if (el.text === '(SevereThunderstormWarnings)') placeholder = 'event-text-severe-thunderstorm-warnings';
-                        else if (el.text === '(FloodAlerts)') placeholder = 'event-text-flood-alerts';
-                        else if (el.text === '(WinterWeatherAlerts)') placeholder = 'event-text-winter-weather-alerts';
-                        else if (el.text === '(Areas)') placeholder = 'area-text';
-                        else if (el.text === '(AlertInstructions)') placeholder = 'alert-instructions';
-                        else if (el.text === '(ExpireTime)') placeholder = 'expire-date';
+                        if (normalizedElementText === '(alertname)') placeholder = 'event-text';
+                        else if (normalizedElementText === '(tornadowarnings)') placeholder = 'event-text-tornado-warnings';
+                        else if (normalizedElementText === '(severethunderstormwarnings)') placeholder = 'event-text-severe-thunderstorm-warnings';
+                        else if (normalizedElementText === '(floodalerts)') placeholder = 'event-text-flood-alerts';
+                        else if (normalizedElementText === '(winterweatheralerts)') placeholder = 'event-text-winter-weather-alerts';
+                        else if (normalizedElementText === '(areas)') placeholder = 'area-text';
+                        else if (normalizedElementText === '(alertinstructions)') placeholder = 'alert-instructions';
+                        else if (normalizedElementText === '(expiretime)' || normalizedElementText === '(expires)') placeholder = 'expire-date';
                         else if (inlineEventTextTemplate) placeholder = 'event-text';
                         if (placeholder) {
                             placeholders[placeholder] = {
@@ -11057,6 +11097,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                                 fontColor: el.fontColor,
                                 fontWeight: el.fontWeight,
                                 textAlign: el.textAlign,
+                                textTransform: el.textTransform || 'none',
                                 textGradientEnabled: !!el.textGradientEnabled,
                                 textGradientStyle: el.textGradientStyle || 'linear',
                                 textGradientAngle: el.textGradientAngle || 0,
@@ -11107,7 +11148,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                             transitionIn: el.transitionIn || { type: 'None', duration: 0, delay: 0, easing: 'Linear', reverse: false, dirX: 0, dirY: -1, motionPath: null, autoRotate: false },
                             transitionOut: el.transitionOut || { type: 'None', duration: 0, delay: 0, easing: 'Linear', reverse: false, dirX: 0, dirY: -1, motionPath: null, autoRotate: false },
                             placeholder: placeholder,
-                            fontSize: el.fontSize, fontFamily: el.fontFamily, fontColor: el.fontColor, fontWeight: el.fontWeight, textAlign: el.textAlign,
+                            fontSize: el.fontSize, fontFamily: el.fontFamily, fontColor: el.fontColor, fontWeight: el.fontWeight, textAlign: el.textAlign, textTransform: el.textTransform || 'none',
                             textGradientEnabled: !!el.textGradientEnabled,
                             textGradientStyle: el.textGradientStyle || 'linear',
                             textGradientAngle: Number(el.textGradientAngle) || 0,
@@ -11227,6 +11268,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             lines.push('      el.style.fontFamily = config.fontFamily || "\'Bebas Neue\', sans-serif";');
             lines.push('      el.style.fontWeight = config.fontWeight || "bold";');
             lines.push('      el.style.textAlign = config.textAlign || "center";');
+            lines.push('      el.style.textTransform = config.textTransform || "none";');
             lines.push('      var shadowSize = Number(config.textShadowSize) || 0;');
             lines.push('      var shadowColor = config.textShadowColor || "#000000";');
             lines.push('      var outlineWidth = Number(config.textOutlineWidth) || 0;');
@@ -11294,6 +11336,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             lines.push('        text.style.fontFamily = config.fontFamily || "\'Bebas Neue\', sans-serif";');
             lines.push('        text.style.fontWeight = config.fontWeight || "bold";');
             lines.push('        text.style.textAlign = config.textAlign || "center";');
+            lines.push('        text.style.textTransform = config.textTransform || "none";');
             lines.push('        text.style.textShadow = "2px 2px 5px rgba(0,0,0,0.8)";');
             lines.push('        text.style.width = "100%";');
             lines.push('        if (config.textGradientEnabled && config.textGradientColor1 && config.textGradientColor2) {');
@@ -11726,8 +11769,9 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             lines.push('      if (!container) return;');
             lines.push('      container.innerHTML = "";');
             lines.push('      var data = getOverlayDesignData(cssClass);');
-            lines.push('      if (data && data.media && data.media.src) {');
-            lines.push('        var mediaCfg = data.media;');
+            lines.push('      var mediaItems = data && data.media ? (Array.isArray(data.media.additionalItems) ? [data.media].concat(data.media.additionalItems) : (Array.isArray(data.media.items) ? data.media.items : (data.media.src ? [data.media] : []))) : [];');
+            lines.push('      mediaItems.forEach(function(mediaCfg) {');
+            lines.push('        if (!mediaCfg || !mediaCfg.src) return;');
             lines.push('        var mediaEl;');
             lines.push('        if (mediaCfg.mediaType === "video") {');
             lines.push('          mediaEl = document.createElement("video");');
@@ -11778,7 +11822,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             lines.push('        }');
             lines.push('        mediaWrapper.appendChild(mediaEl);');
             lines.push('        container.appendChild(mediaWrapper);');
-            lines.push('      }');
+            lines.push('      });');
       lines.push('      var elements = data.boxes || [];');
       lines.push('      elements.forEach(function(el, i) {');
       lines.push('        if ((el.glowEnabled && el.glowSize > 0) || (el.dropShadowEnabled && el.dropShadowSize > 0)) {');
@@ -11875,6 +11919,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
       lines.push('          textSpan.style.color = el.fontColor || "#ffffff";');
       lines.push('          textSpan.style.fontWeight = el.fontWeight || "bold";');
       lines.push('          textSpan.style.textAlign = el.textAlign || "center";');
+      lines.push('          textSpan.style.textTransform = el.textTransform || "none";');
       lines.push('          textSpan.style.justifyContent = el.textAlign === "left" ? "flex-start" : el.textAlign === "right" ? "flex-end" : "center";');
       lines.push('          var textShadows = [];');
       lines.push('          if (el.textDropShadowEnabled && el.textDropShadowSize > 0) {');
@@ -12016,45 +12061,60 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
 
                 const mediaPathMap = {};
                 const mediaDir = zip.folder('media');
-                const usedMedia = designedAlertTypes
-                    .map((alertType) => [alertType, alertMedia[alertType]])
-                    .filter(([, media]) => media && media.src);
-                for (var i = 0; i < usedMedia.length; i += 1) {
-                    var alertType = usedMedia[i][0];
-                    var media = usedMedia[i][1];
-                    var ext = getMediaExtension(media);
-                    var fileNameBase = sanitizeFileName((media.fileName || alertType).replace(/\.[^./?\\]+$/, ''));
-                    var fileName = fileNameBase + ext;
-                    var uniqueName = fileName;
-                    var counter = 1;
-                    while (mediaDir.file(uniqueName)) {
-                        uniqueName = fileNameBase + '_' + counter + ext;
-                        counter += 1;
+                for (const alertType of designedAlertTypes) {
+                    const mediaItems = getAlertMediaItems(alertMedia[alertType]);
+                    if (!mediaItems.length) continue;
+                    const paths = [];
+                    for (let index = 0; index < mediaItems.length; index += 1) {
+                        const media = mediaItems[index];
+                        const ext = getMediaExtension(media);
+                        const fileNameBase = sanitizeFileName((media.fileName || `${alertType}-${index + 1}`).replace(/\.[^./?\\]+$/, ''));
+                        let uniqueName = fileNameBase + ext;
+                        let counter = 1;
+                        while (mediaDir.file(uniqueName)) {
+                            uniqueName = fileNameBase + '_' + counter + ext;
+                            counter += 1;
+                        }
+                        const arrayBuffer = await fetchArrayBufferFromSrc(media.src);
+                        if (!arrayBuffer) {
+                            throw new Error(`Could not read media for "${alertType}". Re-add the image or video before exporting.`);
+                        }
+                        mediaDir.file(uniqueName, arrayBuffer, { binary: true });
+                        paths.push('media/' + uniqueName);
                     }
-                    var arrayBuffer = await fetchArrayBufferFromSrc(media.src);
-                    if (!arrayBuffer) {
-                        throw new Error(`Could not read media for "${alertType}". Re-add the image or video before exporting.`);
-                    }
-                    mediaDir.file(uniqueName, arrayBuffer, { binary: true });
-                    mediaPathMap[alertType] = 'media/' + uniqueName;
+                    mediaPathMap[alertType] = paths;
                 }
 
                 const audioPathMap = {};
                 for (const alertType of designedAlertTypes) {
                     const audio = alertAudioSettings[alertType];
-                    if (!audio || !audio.src) continue;
-                    const arrayBuffer = await fetchArrayBufferFromSrc(audio.src);
-                    if (!arrayBuffer) throw new Error(`Could not read custom audio for "${alertType}".`);
-                    const ext = getMediaExtension(audio);
-                    const fileNameBase = sanitizeFileName((audio.fileName || alertType + '-audio').replace(/\.[^./?\\]+$/, ''));
-                    let fileName = fileNameBase + ext;
-                    let counter = 1;
-                    while (mediaDir.file(fileName)) {
-                        fileName = `${fileNameBase}_${counter}${ext}`;
-                        counter += 1;
+                    if (!audio) continue;
+                    const paths = {};
+                    for (const variant of [
+                        { key: 'src', pathKey: 'normal', mimeKey: 'mime', nameKey: 'fileName', suffix: 'audio' },
+                        { key: 'upgradedSrc', pathKey: 'upgraded', mimeKey: 'upgradedMime', nameKey: 'upgradedFileName', suffix: 'upgraded-audio' }
+                    ]) {
+                        if (!audio[variant.key]) continue;
+                        const arrayBuffer = await fetchArrayBufferFromSrc(audio[variant.key]);
+                        if (!arrayBuffer) throw new Error(`Could not read ${variant.pathKey} custom audio for "${alertType}".`);
+                        const ext = getMediaExtension({
+                            src: audio[variant.key],
+                            mime: audio[variant.mimeKey] || audio.mime,
+                            fileName: audio[variant.nameKey] || audio.fileName
+                        });
+                        const fileNameBase = sanitizeFileName(
+                            (audio[variant.nameKey] || `${alertType}-${variant.suffix}`).replace(/\.[^./?\\]+$/, '')
+                        );
+                        let fileName = fileNameBase + ext;
+                        let counter = 1;
+                        while (mediaDir.file(fileName)) {
+                            fileName = `${fileNameBase}_${counter}${ext}`;
+                            counter += 1;
+                        }
+                        mediaDir.file(fileName, arrayBuffer, { binary: true });
+                        paths[variant.pathKey] = 'media/' + fileName;
                     }
-                    mediaDir.file(fileName, arrayBuffer, { binary: true });
-                    audioPathMap[alertType] = 'media/' + fileName;
+                    if (paths.normal || paths.upgraded) audioPathMap[alertType] = paths;
                 }
                 const htmlContent = await generatePopupWarningsHTML(mediaPathMap, audioPathMap);
                 if (!htmlContent) throw new Error('Could not generate popupalerts.html.');
@@ -12099,7 +12159,8 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             const hasCustomization = (alertType) =>
                 (Array.isArray(alertDesigns[alertType]) && alertDesigns[alertType].length > 0) ||
                 !!(alertMedia[alertType] && alertMedia[alertType].src) ||
-                !!(alertAudioSettings[alertType] && alertAudioSettings[alertType].src) ||
+                !!(alertAudioSettings[alertType] &&
+                    (alertAudioSettings[alertType].src || alertAudioSettings[alertType].upgradedSrc)) ||
                 !!(alertTextOverrides[alertType] && (alertTextOverrides[alertType].normal || alertTextOverrides[alertType].upgraded));
             const unfinishedKeys = keys.filter(alertType => !hasCustomization(alertType));
             const finishedKeys = keys.filter(hasCustomization);
@@ -12165,7 +12226,8 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                         const alertType = btn.getAttribute('data-alert');
                         if ((Array.isArray(alertDesigns[alertType]) && alertDesigns[alertType].length > 0) ||
                             !!(alertMedia[alertType] && alertMedia[alertType].src) ||
-                            !!(alertAudioSettings[alertType] && alertAudioSettings[alertType].src) ||
+                            !!(alertAudioSettings[alertType] &&
+                                (alertAudioSettings[alertType].src || alertAudioSettings[alertType].upgradedSrc)) ||
                             !!(alertTextOverrides[alertType] && (alertTextOverrides[alertType].normal || alertTextOverrides[alertType].upgraded))) {
                             if (!confirm(`Reset the design for "${alertType}" to blank?\nThis will remove the saved layout.`)) return;
                         }
@@ -12409,7 +12471,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                     alertDesigns[alertType] = imported.design;
                     if (imported.media && imported.media.src) alertMedia[alertType] = imported.media;
                     else delete alertMedia[alertType];
-                    if (imported.audio && imported.audio.src) alertAudioSettings[alertType] = imported.audio;
+                    if (imported.audio && (imported.audio.src || imported.audio.upgradedSrc)) alertAudioSettings[alertType] = imported.audio;
                     else delete alertAudioSettings[alertType];
                     if (imported.textOverrides && (imported.textOverrides.normal || imported.textOverrides.upgraded)) alertTextOverrides[alertType] = imported.textOverrides;
                     else delete alertTextOverrides[alertType];
@@ -12450,6 +12512,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                             const alertType = cssClassToAlertType(cls);
                             const elements = Array.isArray(design.boxes) ? design.boxes.map(el => ({
                                 x: el.x, y: el.y, width: el.width, height: el.height,
+                                isTextBox: !!el.placeholder,
                                 color: el.color,
                                 outlineWidth: el.outlineWidth || 0,
                                 outlineColor: el.outlineColor || '#000000',
@@ -12478,6 +12541,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                                 fontColor: el.fontColor || '#ffffff',
                                 fontWeight: el.fontWeight || 'bold',
                                 textAlign: el.textAlign || 'center',
+                                textTransform: el.textTransform || 'none',
                                 textShadowSize: el.textShadowSize || 0,
                                 textShadowColor: el.textShadowColor || '#000000',
                                 textOutlineWidth: el.textOutlineWidth || 0,
@@ -12516,13 +12580,21 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                             if (!linkedFile) return null;
                             return { ...asset, src: await readFileAsDataUrl(linkedFile) };
                         };
+                        const resolveMediaConfig = async (media) => {
+                            const resolvedItems = [];
+                            for (const item of getAlertMediaItems(media)) {
+                                const resolved = await resolveAsset(item);
+                                if (resolved) resolvedItems.push(resolved);
+                            }
+                            return resolvedItems.length ? { ...resolvedItems[0], additionalItems: resolvedItems.slice(1) } : null;
+                        };
                         for (const [alertType, config] of Object.entries(parsed)) {
                             if (!config || typeof config !== 'object') continue;
                             const design = Array.isArray(config.boxes) ? config.boxes.filter((box) => box &&
                                 ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(Number(box[key])))) : [];
                             importedPopupOverrides[alertType] = {
                                 design,
-                                media: await resolveAsset(config.media),
+                                media: await resolveMediaConfig(config.media),
                                 audio: await resolveAsset(config.audio),
                                 textOverrides: {
                                     normal: typeof config.textOverrides?.normal === 'string' ? config.textOverrides.normal : '',
@@ -12610,18 +12682,20 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
 
             const mediaPathMap = {};
             const audioPathMap = {};
-            const usedMedia = alertTypes.filter((alertType) => alertMedia[alertType] && alertMedia[alertType].src);
             const mediaFiles = [];
-            if (usedMedia.length) {
-                const usedNames = new Set();
-                for (const alertType of usedMedia) {
-                    const media = alertMedia[alertType];
+            const usedNames = new Set();
+            for (const alertType of alertTypes) {
+                const mediaItems = getAlertMediaItems(alertMedia[alertType]);
+                if (!mediaItems.length) continue;
+                const paths = [];
+                for (let index = 0; index < mediaItems.length; index += 1) {
+                    const media = mediaItems[index];
                     const arrayBuffer = await fetchArrayBufferFromSrc(media.src);
                     if (!arrayBuffer) {
                         throw new Error(`Could not read media for "${alertType}". Re-add the image or video before saving.`);
                     }
                     const ext = getMediaExtension(media);
-                    const fileNameBase = sanitizeFileName((media.fileName || alertType).replace(/\.[^./?\\]+$/, ''));
+                    const fileNameBase = sanitizeFileName((media.fileName || `${alertType}-${index + 1}`).replace(/\.[^./?\\]+$/, ''));
                     let fileName = fileNameBase + ext;
                     let counter = 1;
                     while (usedNames.has(fileName)) {
@@ -12630,26 +12704,40 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                     }
                     usedNames.add(fileName);
                     mediaFiles.push({ fileName, arrayBuffer });
-                    mediaPathMap[alertType] = `media/${fileName}`;
+                    paths.push(`media/${fileName}`);
                 }
+                mediaPathMap[alertType] = paths;
             }
-            const usedNames = new Set(mediaFiles.map((item) => item.fileName));
             for (const alertType of alertTypes) {
                 const audio = alertAudioSettings[alertType];
-                if (!audio || !audio.src) continue;
-                const arrayBuffer = await fetchArrayBufferFromSrc(audio.src);
-                if (!arrayBuffer) throw new Error(`Could not read custom audio for "${alertType}".`);
-                const ext = getMediaExtension(audio);
-                const fileNameBase = sanitizeFileName((audio.fileName || alertType + '-audio').replace(/\.[^./?\\]+$/, ''));
-                let fileName = fileNameBase + ext;
-                let counter = 1;
-                while (usedNames.has(fileName)) {
-                    fileName = `${fileNameBase}_${counter}${ext}`;
-                    counter += 1;
+                if (!audio) continue;
+                const paths = {};
+                for (const variant of [
+                    { key: 'src', pathKey: 'normal', mimeKey: 'mime', nameKey: 'fileName', suffix: 'audio' },
+                    { key: 'upgradedSrc', pathKey: 'upgraded', mimeKey: 'upgradedMime', nameKey: 'upgradedFileName', suffix: 'upgraded-audio' }
+                ]) {
+                    if (!audio[variant.key]) continue;
+                    const arrayBuffer = await fetchArrayBufferFromSrc(audio[variant.key]);
+                    if (!arrayBuffer) throw new Error(`Could not read ${variant.pathKey} custom audio for "${alertType}".`);
+                    const ext = getMediaExtension({
+                        src: audio[variant.key],
+                        mime: audio[variant.mimeKey] || audio.mime,
+                        fileName: audio[variant.nameKey] || audio.fileName
+                    });
+                    const fileNameBase = sanitizeFileName(
+                        (audio[variant.nameKey] || `${alertType}-${variant.suffix}`).replace(/\.[^./?\\]+$/, '')
+                    );
+                    let fileName = fileNameBase + ext;
+                    let counter = 1;
+                    while (usedNames.has(fileName)) {
+                        fileName = `${fileNameBase}_${counter}${ext}`;
+                        counter += 1;
+                    }
+                    usedNames.add(fileName);
+                    mediaFiles.push({ fileName, arrayBuffer });
+                    paths[variant.pathKey] = `media/${fileName}`;
                 }
-                usedNames.add(fileName);
-                mediaFiles.push({ fileName, arrayBuffer });
-                audioPathMap[alertType] = `media/${fileName}`;
+                if (paths.normal || paths.upgraded) audioPathMap[alertType] = paths;
             }
 
             const htmlContent = await generatePopupWarningsHTML(mediaPathMap, audioPathMap);
@@ -12677,11 +12765,12 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
         });
         document.getElementById('clearSavedDesignsBtn').addEventListener('click', (event) => {
             event.stopPropagation();
-            if (!confirm('Clear all autosaved alert designs, images, audio, and alert-name text from this browser? Exported files and the media library will not be affected.')) return;
+            if (!confirm('Clear all autosaved alert designs, images, audio, and alert-name text from this browser? Exported files are not affected.')) return;
             clearTimeout(autoSaveTimer);
             autoSaveTimer = null;
             Object.values(alertAudioSettings).forEach((audio) => {
                 if (audio && audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+                if (audio && audio.upgradedSrc && audio.upgradedSrc.startsWith('blob:')) URL.revokeObjectURL(audio.upgradedSrc);
             });
             alertDesigns = {};
             alertMedia = {};
@@ -12693,7 +12782,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             selectedBoxes = new Set();
             currentAlertType = null;
             hideGroupOverlay();
-            removeCanvasMedia();
+            clearCanvasMedia();
             renderBoxList();
             renderDesignedAlertsPanel();
             renderAlertTypeList('');
@@ -12720,12 +12809,24 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             }
             document.getElementById('alertAudioInput').click();
         });
+        document.getElementById('chooseAlertUpgradedAudioBtn').addEventListener('click', () => {
+            if (!currentAlertType) {
+                alert('Choose an alert type before setting its upgraded audio.');
+                return;
+            }
+            document.getElementById('alertUpgradedAudioInput').click();
+        });
         document.getElementById('alertAudioInput').addEventListener('change', (event) => {
             const file = event.target.files && event.target.files[0];
             event.target.value = '';
             if (!file || !currentAlertType || !file.type.startsWith('audio/')) return;
             const useAudio = (src) => {
-                alertAudioSettings[currentAlertType] = { src, mime: file.type, fileName: file.name };
+                alertAudioSettings[currentAlertType] = {
+                    ...(alertAudioSettings[currentAlertType] || {}),
+                    src,
+                    mime: file.type,
+                    fileName: file.name
+                };
                 persistPopupEditorState();
                 syncAlertAudioControls();
             };
@@ -12738,10 +12839,34 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                 useAudio(URL.createObjectURL(file));
             }
         });
+        document.getElementById('alertUpgradedAudioInput').addEventListener('change', (event) => {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file || !currentAlertType || !file.type.startsWith('audio/')) return;
+            const useAudio = (src) => {
+                alertAudioSettings[currentAlertType] = {
+                    ...(alertAudioSettings[currentAlertType] || {}),
+                    upgradedSrc: src,
+                    upgradedMime: file.type,
+                    upgradedFileName: file.name
+                };
+                persistPopupEditorState();
+                syncAlertAudioControls();
+            };
+            if (file.size <= MAX_PERSISTED_AUDIO_BYTES) {
+                const reader = new FileReader();
+                reader.onload = () => useAudio(String(reader.result || ''));
+                reader.onerror = () => alert('Could not read the selected upgraded audio file.');
+                reader.readAsDataURL(file);
+            } else {
+                useAudio(URL.createObjectURL(file));
+            }
+        });
         document.getElementById('removeAlertAudioBtn').addEventListener('click', () => {
             if (!currentAlertType) return;
             const audio = alertAudioSettings[currentAlertType];
             if (audio && audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+            if (audio && audio.upgradedSrc && audio.upgradedSrc.startsWith('blob:')) URL.revokeObjectURL(audio.upgradedSrc);
             delete alertAudioSettings[currentAlertType];
             persistPopupEditorState();
             syncAlertAudioControls();

@@ -1310,6 +1310,19 @@
       return config ? config.token || null : null;
     }
 
+    function applyOverlayPlaceholderTextTransforms() {
+      if (!window.OVERLAY_DESIGN_DATA) return;
+      const design = window.OVERLAY_DESIGN_DATA[document.body.className || ''];
+      const placeholders = design && design.placeholders;
+      if (!placeholders) return;
+      Object.entries(placeholders).forEach(([placeholder, config]) => {
+        const element = document.getElementById(placeholder);
+        if (element && config && typeof config.textTransform === 'string') {
+          element.style.textTransform = config.textTransform;
+        }
+      });
+    }
+
     function getEventTextCountLabel(alerts, token) {
       const counts = calculateAlertCounts(alerts);
       if (!token || !alerts) return null;
@@ -1801,6 +1814,7 @@
 
       const bgImage = determineBackground(alerts);
       updateBackground(bgImage);
+      applyOverlayPlaceholderTextTransforms();
 
       const eventTextToken = getOverlayPlaceholderToken(document.body.className || '', 'event-text');
       const countLabel = getEventTextCountLabel(alerts, eventTextToken);

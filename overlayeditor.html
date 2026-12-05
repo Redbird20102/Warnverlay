@@ -3972,6 +3972,11 @@
             renderStoryboardPanel();
         }
 
+        function scrollSelectedBoxIntoView() {
+            const activeItem = boxList?.querySelector('.box-item.active');
+            if (activeItem) activeItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+
         function selectSingleBox(box) {
             deselectCanvasMediaVisual();
             selectedBox = box || null;
@@ -3981,6 +3986,7 @@
             console.log('[debug] selectSingleBox ->', box ? box.id : null, box ? box.text : null, 'selectedBoxes:', Array.from(selectedBoxes).map(b=>b.id));
             syncBoxSelectionClasses();
             renderBoxList();
+            scrollSelectedBoxIntoView();
             syncToolbarFromSelectedBox();
             renderStoryboardPanel();
         }
@@ -3994,6 +4000,7 @@
             console.log('[debug] addBoxToSelection ->', box.id, 'selectedBoxes:', Array.from(selectedBoxes).map(b=>b.id));
             syncBoxSelectionClasses();
             renderBoxList();
+            scrollSelectedBoxIntoView();
             syncToolbarFromSelectedBox();
             renderStoryboardPanel();
         }
@@ -5258,11 +5265,13 @@
                 this.textOutlineStyle = 'solid';
                 // Text / font properties (used for exporting text overlays or overriding live text elements)
                 this.text = '';
+                this.isTextBox = false;
                 this.fontSize = 32;               // px on 1080p canvas
                 this.fontFamily = "'Bebas Neue', sans-serif";
                 this.fontColor = '#ffffff';
                 this.fontWeight = 'bold';
                 this.textAlign = 'center';
+                this.textTransform = 'none';
             }
 
             createElement() {
@@ -5497,6 +5506,7 @@
                         layer.style.fontSize = this.fontSize + 'px';
                         layer.style.fontWeight = this.fontWeight;
                         layer.style.textAlign = this.textAlign;
+                        layer.style.textTransform = this.textTransform || 'none';
                         layer.style.whiteSpace = 'pre-wrap';
                         layer.style.justifyContent = this.textAlign === 'left' ? 'flex-start' : (this.textAlign === 'right' ? 'flex-end' : 'center');
                     });
@@ -6073,6 +6083,7 @@
             const box = new Box(10, 10, 30, 10, 'transparent', 0, 'transparent', 0, 0, 0, 0);
             box.glowEnabled = false;
             box.text = text;
+            box.isTextBox = true;
             box.fontColor = '#ffffff';
             boxes.push(box);
             box.render();
@@ -7835,6 +7846,7 @@
                         X: ${box.x.toFixed(1)}% | Y: ${box.y.toFixed(1)}%<br>
                         W: ${box.width.toFixed(1)}% | H: ${box.height.toFixed(1)}%
                     </div>
+                    <div class="shape-box-controls" style="${box.isTextBox ? 'display:none;' : ''}">
                     <label>Fill:
                         <input type="color" class="property-input" value="${box.color}" data-id="${box.id}">
                     </label>
@@ -7999,6 +8011,7 @@
                             <input type="range" class="property-input drop-shadow-size-input" value="${box.dropShadowSize}" min="0" max="50" step="1">
                         </label>
                     </div>
+                    </div>
                     <div style="margin-top:12px;padding-top:10px;border-top:1px solid #444;">
                         <div style="font-size:12px;font-weight:bold;margin-bottom:6px;color:#7ec8ff;">🎞️ Animation</div>
                         <label style="font-size:12px;display:block;margin:4px 0;">Animation type:
@@ -8014,7 +8027,7 @@
                         </label>
                         <label style="font-size:12px;display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer;">
                             <input type="checkbox" class="animation-loop-input" ${box.animationLoop ? 'checked' : ''}>
-                            Loop Animations
+                            Looping Animations
                         </label>
                     </div>
                     <div style="margin-top:12px;padding-top:10px;border-top:1px solid #444;">
@@ -8023,7 +8036,7 @@
                             <input type="text" class="property-input box-text-input" value="${(box.text || '').replace(/"/g,'&quot;')}" placeholder="Areas: (Areas) Tornado: (TornadoWarnings)" style="width:100%;box-sizing:border-box;margin-top:2px;">
                         </label>
                         <div style="font-size:11px;color:#aaa;margin-bottom:6px;line-height:1.4;">
-                            <strong style="color:#ddd;">Dynamic Tokens (case-sensitive):</strong><br>
+                            <strong style="color:#ddd;">Dynamic Tokens:</strong><br>
                             • <code>(TornadoWarnings)</code>, <code>(SevereThunderstormWarnings)</code>, <code>(FloodAlerts)</code>, <code>(WinterWeatherAlerts)</code> → displays just the count; add labels around a token, e.g. <code>Tornado: (TornadoWarnings)</code><br>
                             • Combine text and tokens in one box, e.g. <code>Areas: (Areas) Tornado: (TornadoWarnings)</code><br>
                             • <code>(AlertName)</code> → displays the alert/warning name<br>
@@ -8142,6 +8155,13 @@
                                 <option value="left" ${box.textAlign==='left'?'selected':''}>left</option>
                                 <option value="center" ${box.textAlign==='center'?'selected':''}>center</option>
                                 <option value="right" ${box.textAlign==='right'?'selected':''}>right</option>
+                            </select>
+                        </label>
+                        <label style="font-size:12px;display:block;margin:4px 0;">Text case:
+                            <select class="property-input text-transform-input" style="margin-left:6px;">
+                                <option value="none" ${(box.textTransform || 'none') === 'none' ? 'selected' : ''}>As typed</option>
+                                <option value="uppercase" ${box.textTransform === 'uppercase' ? 'selected' : ''}>UPPERCASE</option>
+                                <option value="lowercase" ${box.textTransform === 'lowercase' ? 'selected' : ''}>lowercase</option>
                             </select>
                         </label>
                     </div>
@@ -8541,6 +8561,7 @@
                 const fontSizeInput = item.querySelector('.font-size-input');
                 const fontWeightInput = item.querySelector('.font-weight-input');
                 const textAlignInput = item.querySelector('.text-align-input');
+                const textTransformInput = item.querySelector('.text-transform-input');
 
                 if (fontFamilySearchInput && fontFamilySelect) {
                     fontFamilySearchInput.value = getFontFamilyDisplayName(box.fontFamily);
@@ -8822,6 +8843,12 @@
                 if (textAlignInput) {
                     textAlignInput.addEventListener('change', (e) => {
                         box.textAlign = e.target.value;
+                        box.updateElement();
+                    });
+                }
+                if (textTransformInput) {
+                    textTransformInput.addEventListener('change', (e) => {
+                        box.textTransform = e.target.value || 'none';
                         box.updateElement();
                     });
                 }
@@ -9573,6 +9600,7 @@
             }
             alertDesigns[currentAlertType] = boxes.map(box => ({
                 x: box.x, y: box.y, width: box.width, height: box.height,
+                isTextBox: !!box.isTextBox,
                 color: box.color,
                 gradientEnabled: box.gradientEnabled,
                 gradientStyle: box.gradientStyle,
@@ -9616,6 +9644,7 @@
                 fontColor: box.fontColor,
                 fontWeight: box.fontWeight,
                 textAlign: box.textAlign,
+                textTransform: box.textTransform || 'none',
                 textShadowSize: box.textShadowSize || 0,
                 textShadowColor: box.textShadowColor || '#000000',
                 textDropShadowEnabled: box.textDropShadowEnabled || false,
@@ -9697,6 +9726,10 @@
                 design.forEach(d => {
                     const box = new Box(d.x, d.y, d.width, d.height, d.color,
                         d.outlineWidth, d.outlineColor, d.borderRadius, d.bevel, d.skewX, d.skewY);
+                    box.isTextBox = !!d.isTextBox || !!(
+                        typeof d.text === 'string' && d.text.trim() &&
+                        d.color === 'transparent' && Number(d.outlineWidth) === 0 && d.outlineColor === 'transparent'
+                    );
                     box.gradientEnabled = !!d.gradientEnabled;
                     box.gradientStyle = d.gradientStyle || 'linear';
                     box.gradientAngle = d.gradientAngle != null ? d.gradientAngle : 90;
@@ -9736,6 +9769,7 @@
                     box.fontColor = d.fontColor || '#ffffff';
                     box.fontWeight = d.fontWeight || 'bold';
                     box.textAlign = d.textAlign || 'center';
+                    box.textTransform = d.textTransform || 'none';
                     box.textShadowSize = d.textShadowSize || 0;
                     box.textShadowColor = d.textShadowColor || '#000000';
                     box.textDropShadowEnabled = !!d.textDropShadowEnabled;
@@ -10019,6 +10053,7 @@
                     css += `    color: ${el.fontColor || '#ffffff'};\n`;
                     css += `    font-weight: ${el.fontWeight || 'bold'};\n`;
                     css += `    text-align: ${el.textAlign || 'center'};\n`;
+                    css += `    text-transform: ${el.textTransform || 'none'};\n`;
                     
                     let textShadows = [];
                     if ((el.textDropShadowEnabled || false) && (el.textDropShadowSize || 0) > 0) {
@@ -10504,6 +10539,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                                 fontColor: el.fontColor,
                                 fontWeight: el.fontWeight,
                                 textAlign: el.textAlign,
+                                textTransform: el.textTransform || 'none',
                                 textGradientEnabled: !!el.textGradientEnabled,
                                 textGradientStyle: el.textGradientStyle || 'linear',
                                 textGradientAngle: el.textGradientAngle || 0,
@@ -10554,7 +10590,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                             transitionIn: el.transitionIn || { type: 'None', duration: 0, delay: 0, easing: 'Linear', reverse: false, dirX: 0, dirY: -1, motionPath: null, autoRotate: false },
                             transitionOut: el.transitionOut || { type: 'None', duration: 0, delay: 0, easing: 'Linear', reverse: false, dirX: 0, dirY: -1, motionPath: null, autoRotate: false },
                             placeholder: placeholder,
-                            fontSize: el.fontSize, fontFamily: el.fontFamily, fontColor: el.fontColor, fontWeight: el.fontWeight, textAlign: el.textAlign,
+                            fontSize: el.fontSize, fontFamily: el.fontFamily, fontColor: el.fontColor, fontWeight: el.fontWeight, textAlign: el.textAlign, textTransform: el.textTransform || 'none',
                             textGradientEnabled: !!el.textGradientEnabled,
                             textGradientStyle: el.textGradientStyle || 'linear',
                             textGradientAngle: Number(el.textGradientAngle) || 0,
@@ -10679,6 +10715,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             lines.push('      el.style.fontFamily = config.fontFamily || "\'Bebas Neue\', sans-serif";');
             lines.push('      el.style.fontWeight = config.fontWeight || "bold";');
             lines.push('      el.style.textAlign = config.textAlign || "center";');
+            lines.push('      el.style.textTransform = config.textTransform || "none";');
             lines.push('      var shadowSize = Number(config.textShadowSize) || 0;');
             lines.push('      var shadowColor = config.textShadowColor || "#000000";');
             lines.push('      var outlineWidth = Number(config.textOutlineWidth) || 0;');
@@ -10746,6 +10783,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
             lines.push('        text.style.fontFamily = config.fontFamily || "\'Bebas Neue\', sans-serif";');
             lines.push('        text.style.fontWeight = config.fontWeight || "bold";');
             lines.push('        text.style.textAlign = config.textAlign || "center";');
+            lines.push('        text.style.textTransform = config.textTransform || "none";');
             lines.push('        text.style.textShadow = scalePixelCssLengths("2px 2px 5px rgba(0,0,0,0.8)");');
             lines.push('        text.style.width = "100%";');
             lines.push('        if (config.textGradientEnabled && config.textGradientColor1 && config.textGradientColor2) {');
@@ -11329,6 +11367,7 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
       lines.push('          textSpan.style.color = el.fontColor || "#ffffff";');
       lines.push('          textSpan.style.fontWeight = el.fontWeight || "bold";');
       lines.push('          textSpan.style.textAlign = el.textAlign || "center";');
+      lines.push('          textSpan.style.textTransform = el.textTransform || "none";');
       lines.push('          textSpan.style.justifyContent = el.textAlign === "left" ? "flex-start" : el.textAlign === "right" ? "flex-end" : "center";');
       lines.push('          var textShadows = [];');
       lines.push('          if (el.textDropShadowEnabled && el.textDropShadowSize > 0) {');
@@ -11853,12 +11892,14 @@ var overlayCode = generateOverlayCreationCode(mediaPaths);
                                 transitionIn: el.transitionIn || { type: 'None', duration: 0, delay: 0, easing: 'Linear', reverse: false, dirX: 0, dirY: -1 },
                                 transitionOut: el.transitionOut || { type: 'None', duration: 0, delay: 0, easing: 'Linear', reverse: false, dirX: 0, dirY: -1 },
                                 text: el.placeholder && design.placeholders && design.placeholders[el.placeholder] ? design.placeholders[el.placeholder].token : el.text || '',
+                                isTextBox: !!el.placeholder,
                                 placeholder: el.placeholder || null,
                                 fontSize: el.fontSize || 32,
                                 fontFamily: el.fontFamily || "'Bebas Neue', sans-serif",
                                 fontColor: el.fontColor || '#ffffff',
                                 fontWeight: el.fontWeight || 'bold',
                                 textAlign: el.textAlign || 'center',
+                                textTransform: el.textTransform || 'none',
                                 textShadowSize: el.textShadowSize || 0,
                                 textShadowColor: el.textShadowColor || '#000000',
                                 textOutlineWidth: el.textOutlineWidth || 0,

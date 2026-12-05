@@ -409,6 +409,19 @@
   <script>
     let alertQueue = [], isOverlayActive = false, initialLoad = true;
     let testAsUpgraded = false;
+    const TEST_ALERT_DESCRIPTION = `265
+WWUS84 KHGX 051450
+TESTHGX
+
+850 AM CST Sat Dec 5 2026
+
+TXZ163-164-176>179-195>200-210>214-226>234-051700-
+
+850 AM CST Sat Dec 5 2026 /950 AM EST Sat Dec 5 2026/
+
+...TEST MESSAGE...
+
+This is a test message for the alert overlay. This message is used for testing purposes only. No action is required.`;
 
     const issuedSevereAlerts       = {};
     const issuedTornadoAlerts      = {};
@@ -602,11 +615,16 @@
       let hasAreaText = false;
       let hasCustomText = false;
       const media = config.media;
-      if (media && typeof media.src === "string" && media.src) {
+      const mediaItems = media && Array.isArray(media.additionalItems)
+        ? [media, ...media.additionalItems]
+        : (media && Array.isArray(media.items) ? media.items : (media && media.src ? [media] : []));
+      mediaItems.forEach((mediaItem, index) => {
+        if (!mediaItem || typeof mediaItem.src !== "string" || !mediaItem.src) return;
         const wrapper = document.createElement("div");
         wrapper.className = "popup-custom-media";
-        const mediaElement = document.createElement(media.mediaType === "video" ? "video" : "img");
-        mediaElement.src = media.src;
+        wrapper.dataset.mediaIndex = String(index);
+        const mediaElement = document.createElement(mediaItem.mediaType === "video" ? "video" : "img");
+        mediaElement.src = mediaItem.src;
         if (mediaElement instanceof HTMLVideoElement) {
           mediaElement.muted = true;
           mediaElement.loop = true;
@@ -616,7 +634,7 @@
         mediaElement.draggable = false;
         wrapper.appendChild(mediaElement);
         layer.appendChild(wrapper);
-      }
+      });
 
       (Array.isArray(config.boxes) ? config.boxes : []).forEach((box, index) => {
         if (!box || ![box.x, box.y, box.width, box.height].every(value => Number.isFinite(Number(value)))) return;
@@ -657,14 +675,20 @@
             Hazard: alertFields.Hazard == null ? "" : String(alertFields.Hazard),
             Source: alertFields.Source == null ? "" : String(alertFields.Source),
             Impact: alertFields.Impact == null ? "" : String(alertFields.Impact),
+            Description: discussionFields.description == null ? "" : String(discussionFields.description).replace(/\s+/g, " ").trim(),
             AlertInstructions: "",
             ExpireTime: "",
+            Expires: discussionFields.expires == null ? "" : String(discussionFields.expires),
             TornadoWarnings: eventText,
             SevereThunderstormWarnings: eventText,
             FloodAlerts: eventText,
             WinterWeatherAlerts: eventText
           };
           let rawText = box.text.trim();
+          rawText = rawText.replace(/\(([A-Za-z]+)\)/g, (match, token) => {
+            const canonicalToken = Object.keys(tokens).find(name => name.toLowerCase() === token.toLowerCase());
+            return canonicalToken ? `(${canonicalToken})` : match;
+          });
           const alertFieldTokens = [
             "MaxHailSize", "TornadoDamageThreat", "Tornado", "FlashFlood",
             "FlashFloodDamageThreat", "ThunderstormDamageThreat", "MaxWindGust",
@@ -684,7 +708,7 @@
           const fallbackAlertName = (/(upgraded|upgraded alert)/i.test(eventText) ? overrides.upgraded : overrides.normal) || eventText;
           const literalMatch = rawText.toLowerCase() === eventText.toLowerCase() ||
             ["alertname", "[alertname]", "(alertname)"].includes(rawText.toLowerCase());
-          let renderedText = rawText.replace(/\((AlertName|Areas|Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MostProbablePeakWindGust|MaxHailSize|TornadoDamageThreat|Tornado|FlashFlood|FlashFloodDamageThreat|ThunderstormDamageThreat|MaxWindGust|WindThreat|HailThreat|Hazard|Source|Impact|AlertInstructions|ExpireTime|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts)\)/g, (match, token) => {
+          let renderedText = rawText.replace(/\((AlertName|Areas|Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MostProbablePeakWindGust|MaxHailSize|TornadoDamageThreat|Tornado|FlashFlood|FlashFloodDamageThreat|ThunderstormDamageThreat|MaxWindGust|WindThreat|HailThreat|Hazard|Source|Impact|AlertInstructions|ExpireTime|Expires|Description|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts)\)/g, (match, token) => {
             if (token === "AlertName" || token.endsWith("Warnings") || token === "FloodAlerts") hasEventText = true;
             if (token === "Areas") hasAreaText = true;
             return tokens[token] || "";
@@ -693,21 +717,21 @@
             renderedText = fallbackAlertName;
             hasEventText = true;
           }
-          const hasDiscussionTokens = /\((Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MostProbablePeakWindGust)\)/.test(rawText);
-          const hasRecognizedTokens = /\((AlertName|Areas|Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MostProbablePeakWindGust|MaxHailSize|TornadoDamageThreat|Tornado|FlashFlood|FlashFloodDamageThreat|ThunderstormDamageThreat|MaxWindGust|WindThreat|HailThreat|Hazard|Source|Impact|AlertInstructions|ExpireTime|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts)\)/.test(rawText);
+          const hasScrollableTextTokens = /\((Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MostProbablePeakWindGust|Description)\)/.test(rawText);
+          const hasRecognizedTokens = /\((AlertName|Areas|Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MostProbablePeakWindGust|MaxHailSize|TornadoDamageThreat|Tornado|FlashFlood|FlashFloodDamageThreat|ThunderstormDamageThreat|MaxWindGust|WindThreat|HailThreat|Hazard|Source|Impact|AlertInstructions|ExpireTime|Expires|Description|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts)\)/.test(rawText);
           if (!literalMatch && hasRecognizedTokens) {
             const content = document.createElement("span");
             content.className = "popup-custom-text-content";
-            if (hasDiscussionTokens) {
+            if (hasScrollableTextTokens) {
               content.classList.add("popup-discussion-text-content");
             }
-            const tokenPattern = /\((AlertName|Areas|Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MaxHailSize|TornadoDamageThreat|Tornado|FlashFlood|FlashFloodDamageThreat|ThunderstormDamageThreat|MaxWindGust|WindThreat|HailThreat|Hazard|Source|Impact|AlertInstructions|ExpireTime|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts)\)/g;
+            const tokenPattern = /\((AlertName|Areas|Conserning|Concerning|WatchProbability|MostProbablePeakTornadoIntensity|MaxHailSize|TornadoDamageThreat|Tornado|FlashFlood|FlashFloodDamageThreat|ThunderstormDamageThreat|MaxWindGust|WindThreat|HailThreat|Hazard|Source|Impact|AlertInstructions|ExpireTime|Expires|Description|TornadoWarnings|SevereThunderstormWarnings|FloodAlerts|WinterWeatherAlerts)\)/g;
             let lastIndex = 0;
             let hasRenderedContent = false;
             let hasSkippedToken = false;
             const appendText = (value) => {
               let textValue = value;
-              if (!hasRenderedContent && (rawText.includes("(Areas)") || hasDiscussionTokens || hasSkippedToken)) {
+              if (!hasRenderedContent && (rawText.includes("(Areas)") || hasScrollableTextTokens || hasSkippedToken)) {
                 textValue = textValue.replace(/^[\s,;|·•]+/, "");
               }
               if (textValue) content.appendChild(document.createTextNode(textValue));
@@ -742,6 +766,7 @@
           } else {
             text.textContent = renderedText;
           }
+          text.style.textTransform = box.textTransform || "none";
           appendPopupTextEffectLayer(motionLayer, text, getPopupTextShadow(box, false, true), 1);
           if (box.textOutlinePosition === "outside") {
             appendPopupTextEffectLayer(motionLayer, text, getPopupTextShadow(box, true, false), 2);
@@ -1286,7 +1311,8 @@
       const popupCustomizationType = getPopupCustomizationType(opts);
       const popupCustomization = popupCustomizationType && window.POPUP_ALERT_CUSTOMIZATIONS ?
         window.POPUP_ALERT_CUSTOMIZATIONS[popupCustomizationType] : null;
-      const textVariant = /\bupgraded\b/i.test(eventText) ? "upgraded" : "normal";
+      const isUpgradedText = /\bupgraded\b/i.test(eventText);
+      const textVariant = isUpgradedText ? "upgraded" : "normal";
       const configuredAlertText = popupCustomization && popupCustomization.textOverrides &&
         popupCustomization.textOverrides[textVariant];
       const displayedEventText = typeof configuredAlertText === "string" && configuredAlertText.trim() ?
@@ -1295,7 +1321,9 @@
         watchProbability: opts.watchProbability,
         mostProbablePeakTornadoIntensity: opts.mostProbablePeakTornadoIntensity,
         mostProbablePeakWindGust: opts.mostProbablePeakWindGust,
-        alertFields: opts.alertFields || {}
+        alertFields: opts.alertFields || {},
+        description: opts.description || "",
+        expires: opts.expires || ""
       }));
 
       const hasCssCustomization = !!(popupCustomization && (
@@ -1313,7 +1341,12 @@
 
       const selectedAudioSrc = popupCustomization && popupCustomization.audio &&
         typeof popupCustomization.audio.src === "string" && popupCustomization.audio.src ?
-        popupCustomization.audio.src : audioSrc;
+        (isUpgradedText && popupCustomization.audio.upgradedSrc ?
+          popupCustomization.audio.upgradedSrc : popupCustomization.audio.src) : (
+            isUpgradedText && popupCustomization && popupCustomization.audio &&
+            typeof popupCustomization.audio.upgradedSrc === "string" && popupCustomization.audio.upgradedSrc ?
+              popupCustomization.audio.upgradedSrc : audioSrc
+          );
       if (selectedAudioSrc) {
         overlayAudio.src = selectedAudioSrc;
         overlayAudio.play().catch(() => {});
@@ -1530,6 +1563,7 @@
                 audioSrc: aud,
                 eventText: text,
                 areaDesc: group,
+                expires: expireDate,
                 type: "severe",
                 state: currentThreat,
                 destructive: currentThreat==="DESTRUCTIVE",
@@ -1559,6 +1593,7 @@
                 audioSrc: aud,
                 eventText: text,
                 areaDesc: group,
+                expires: expireDate,
                 type: "severe",
                 state: currentThreat,
                 destructive: currentThreat==="DESTRUCTIVE",
@@ -1616,6 +1651,7 @@
                 audioSrc: aud,
                 eventText: text,
                 areaDesc: group,
+                expires: expireDate,
                 type: "tornado",
                 state: currentState,
                 pds,
@@ -1644,6 +1680,7 @@
                 audioSrc: aud,
                 eventText: text,
                 areaDesc: group,
+                expires: expireDate,
                 type: "tornado",
                 state: currentState,
                 pds,
@@ -1691,6 +1728,7 @@
                 audioSrc: aud,
                 eventText: text,
                 areaDesc: group,
+                expires: expireDate,
                 type: "flashFlood",
                 state: currentFF,
                 flashFloodConsiderable: currentFF==="CONSIDERABLE",
@@ -1715,6 +1753,7 @@
                 audioSrc: aud,
                 eventText: text,
                 areaDesc: group,
+                expires: expireDate,
                 type: "flashFlood",
                 state: currentFF,
                 flashFloodConsiderable: currentFF==="CONSIDERABLE",
@@ -1938,6 +1977,22 @@
     };
 
     const testButtonGroup = document.querySelector(".button-group");
+    function hasPopupCssCustomization(config) {
+      const alertType = getPopupCustomizationType(config);
+      const customization = alertType && window.POPUP_ALERT_CUSTOMIZATIONS &&
+        window.POPUP_ALERT_CUSTOMIZATIONS[alertType];
+      return !!(customization && (
+        (Array.isArray(customization.boxes) && customization.boxes.length) ||
+        (customization.media && customization.media.src)
+      ));
+    }
+
+    Array.from(testButtonGroup.querySelectorAll("button")).forEach(button => {
+      const match = button.getAttribute("onclick").match(/^showAlert\(['"]([^'"]+)['"]\)$/);
+      const config = match && alertConfigs[match[1]];
+      if (!config || !hasPopupCssCustomization(config)) button.hidden = true;
+    });
+
     const existingCustomizationTypes = new Set(
       Object.values(alertConfigs)
         .map(config => getPopupCustomizationType(config))
@@ -1946,6 +2001,7 @@
     );
     Object.keys(window.POPUP_ALERT_CUSTOMIZATIONS || {}).forEach(alertType => {
       if (existingCustomizationTypes.has(alertType.trim().toLowerCase())) return;
+      if (!hasPopupCssCustomization({ type: "custom", customizationType: alertType })) return;
 
       const configKey = `custom:${alertType}`;
       alertConfigs[configKey] = {
@@ -2078,7 +2134,14 @@
         audioSrc = getUpgradedAudio(cfg.type, cfg);
       }
 
-      alertQueue.push({ ...cfg, eventText, audioSrc, alertFields: getRandomTestAlertFields(cfg) });
+      alertQueue.push({
+        ...cfg,
+        eventText,
+        audioSrc,
+        alertFields: getRandomTestAlertFields(cfg),
+        description: TEST_ALERT_DESCRIPTION,
+        expires: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+      });
       if (!isOverlayActive) processNextAlert();
     }
   </script>
